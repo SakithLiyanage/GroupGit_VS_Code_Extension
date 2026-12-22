@@ -1,0 +1,147 @@
+{
+  "name": "groupgit",
+  "displayName": "GroupGit — Team Git Made Safe",
+  "description": "Beginner-friendly Git workflow, folder architecture enforcer, secret leak guard, guided conflict resolver, and submission packager for university group projects.",
+  "version": "1.0.0",
+  "publisher": "groupgit-oss",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1A174A",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/groupgit-oss/groupgit"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "student",
+    "team",
+    "beginner",
+    "architecture",
+    "secrets",
+    "conflicts",
+    "group-project"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "groupgit-sidebar",
+          "title": "GroupGit",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "groupgit-sidebar": [
+        {
+          "type": "webview",
+          "id": "groupgit.mainView",
+          "name": "Safe Sync & Guard"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "groupgit.refresh",
+        "title": "GroupGit: Refresh Status",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "groupgit.generateStructure",
+        "title": "GroupGit: Generate Folder Blueprint (structure.json)"
+      },
+      {
+        "command": "groupgit.validateStructure",
+        "title": "GroupGit: Check Folder Structure"
+      },
+      {
+        "command": "groupgit.scanSecrets",
+        "title": "GroupGit: Scan for .env & Secrets"
+      },
+      {
+        "command": "groupgit.getLatestUpdates",
+        "title": "GroupGit: Get Latest Updates (Pull)"
+      },
+      {
+        "command": "groupgit.saveMyWork",
+        "title": "GroupGit: Save My Work (Commit)"
+      },
+      {
+        "command": "groupgit.shareWithTeam",
+        "title": "GroupGit: Share with Team (Push Feature Branch)"
+      },
+      {
+        "command": "groupgit.resolveConflicts",
+        "title": "GroupGit: Guided Merge Conflict Resolver"
+      },
+      {
+        "command": "groupgit.migrateProject",
+        "title": "GroupGit: One-Click Local Project Migrator"
+      },
+      {
+        "command": "groupgit.undoLastAction",
+        "title": "GroupGit: Undo Last Mistake (Time Machine)"
+      },
+      {
+        "command": "groupgit.newRepoWizard",
+        "title": "GroupGit: Smart New Repo Setup Wizard"
+      },
+      {
+        "command": "groupgit.submissionDrop",
+        "title": "GroupGit: Prepare Submission Drop (.zip + Pre-Flight)"
+      },
+      {
+        "command": "groupgit.generateDocs",
+        "title": "GroupGit: Generate README.md or Personal Viva Cheat Sheet"
+      },
+      {
+        "command": "groupgit.installCommitGuard",
+        "title": "GroupGit: Install Commit Guard (blocks secrets in every commit)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "groupgit.refresh",
+          "when": "view == groupgit.mainView",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "package": "node esbuild.js --production",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/run.js",
+    "icon": "node scripts/generate-icon.js",
+    "vsce:package": "npx --yes @vscode/vsce@3.2.2 package --no-dependencies",
+    "vsce:publish": "npx --yes @vscode/vsce@3.2.2 publish --no-dependencies",
+    "vscode:prepublish": "npm run package"
+  },
+  "dependencies": {
+    "simple-git": "^3.27.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2"
+  }
+}
