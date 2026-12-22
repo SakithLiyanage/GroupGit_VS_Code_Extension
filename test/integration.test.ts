@@ -143,10 +143,18 @@ async function main() {
   write(zp, '.env', 'A=1');
   const zipOut = path.join(base, 'out.zip');
   const n = await createCleanSubmissionZip(zp, zipOut);
-  const listing = execFileSync('tar', ['-tf', zipOut], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean).sort();
+  const listing = (
+    process.platform === 'win32'
+      ? execFileSync('tar', ['-tf', zipOut], { encoding: 'utf8' })
+      : execFileSync('unzip', ['-Z1', zipOut], { encoding: 'utf8' })
+  ).split(/\r?\n/).filter(Boolean).sort();
   check('zip honors .gitignore and skips .env', JSON.stringify(listing) === JSON.stringify(['.gitignore', 'app.py']), JSON.stringify(listing) + ' n=' + n);
   const ex = path.join(base, 'unz'); fs.mkdirSync(ex);
-  execFileSync('tar', ['-xf', zipOut, '-C', ex]);
+  if (process.platform === 'win32') {
+    execFileSync('tar', ['-xf', zipOut, '-C', ex]);
+  } else {
+    execFileSync('unzip', ['-q', zipOut, '-d', ex]);
+  }
   check('zip extracts with correct content', fs.readFileSync(path.join(ex, 'app.py'), 'utf8') === 'print(1)\n');
   const year = fs.statSync(path.join(ex, 'app.py')).mtime.getFullYear();
   check('zip stores real file dates', year >= 2024, String(year));
