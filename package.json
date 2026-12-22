@@ -1,5 +1,5 @@
 {
-  "name": "groupgit",
+  "name": "groupgit-safesync",
   "displayName": "GroupGit - Team Git Made Safe",
   "description": "Beginner-friendly Git workflow, folder architecture enforcer, secret leak guard, guided conflict resolver, and submission packager for university group projects.",
   "version": "1.0.0",
