@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GroupGit — Launch Guide</title>
+<style>
+  :root {
+    --bg: #f7f7f5;
+    --card: #ffffff;
+    --ink: #1d1d1f;
+    --muted: #5f6368;
+    --line: #e3e3e0;
+    --accent: #3b4fd8;
+    --accent-soft: #eef0fd;
+    --ok: #137a4b;
+    --ok-soft: #e7f5ee;
+    --warn: #8a5a00;
+    --warn-soft: #fff5df;
+    --code-bg: #16181d;
+    --code-ink: #e8e8e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141518;
+      --card: #1c1e22;
+      --ink: #ececec;
+      --muted: #a2a6ad;
+      --line: #2e3137;
+      --accent: #8e9bff;
+      --accent-soft: #23264a;
+      --ok: #5fd49b;
+      --ok-soft: #173326;
+      --warn: #f0c060;
+      --warn-soft: #3a2f14;
+      --code-bg: #0d0e11;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+  header h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header p { color: var(--muted); margin: 0 0 18px; }
+  .progress {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--bg);
+    padding: 10px 0 12px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 24px;
+  }
+  .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+  .progress-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .progress-row button {
+    border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; text-decoration: underline;
+  }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 28px; }
+  nav.toc ol { margin: 0; padding-left: 22px; }
+  nav.toc a { color: var(--accent); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  section.step {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 22px 24px;
+    margin-bottom: 20px;
+  }
+  section.step h2 { margin: 0 0 4px; font-size: 21px; display: flex; gap: 10px; align-items: baseline; }
+  .num {
+    flex: none; display: inline-grid; place-items: center;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-size: 15px; font-weight: 700;
+  }
+  .why { color: var(--muted); margin: 0 0 14px; }
+  .tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; margin-left: 6px; vertical-align: middle; }
+  .tag.req { background: var(--warn-soft); color: var(--warn); }
+  .tag.opt { background: var(--accent-soft); color: var(--accent); }
+  .tag.time { background: var(--line); color: var(--muted); font-weight: 500; }
+  ol.tasks, ul.tasks { list-style: none; padding: 0; margin: 0; }
+  .tasks > li {
+    display: grid; grid-template-columns: 26px 1fr; gap: 8px;
+    padding: 10px 0; border-top: 1px dashed var(--line);
+  }
+  .tasks > li:first-child { border-top: 0; }
+  .tasks input[type=checkbox] { width: 18px; height: 18px; margin-top: 4px; accent-color: var(--accent); cursor: pointer; }
+  .tasks > li.done > div { opacity: .55; }
+  .tasks > li.done > div > p:first-child,
+  .tasks > li.done > div > strong:first-child { text-decoration: line-through; }
+  .tasks p { margin: 0 0 6px; }
+  pre {
+    position: relative;
+    background: var(--code-bg); color: var(--code-ink);
+    border-radius: 8px; padding: 12px 14px; margin: 8px 0;
+    overflow-x: auto; font: 13.5px/1.55 ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  pre .copy {
+    position: absolute; top: 6px; right: 6px;
+    background: #2c2f36; color: #ddd; border: 1px solid #3a3e46;
+    border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+  }
+  pre .copy:hover { background: #3a3e46; }
+  code { font: 0.92em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+  pre code { background: none; padding: 0; font: inherit; }
+  .note, .expect, .warnbox {
+    border-radius: 8px; padding: 10px 14px; margin: 8px 0; font-size: 15px;
+  }
+  .note { background: var(--accent-soft); }
+  .expect { background: var(--ok-soft); }
+  .expect::before { content: "Expected: "; font-weight: 700; color: var(--ok); }
+  .warnbox { background: var(--warn-soft); }
+  .warnbox::before { content: "Careful: "; font-weight: 700; color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 8px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  a { color: var(--accent); }
+  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 40px; }
+  details { border-top: 1px solid var(--line); padding: 10px 0; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details[open] summary { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>GroupGit — Launch Guide</h1>
+  <p>Everything left to do, in order, from "code is finished" to "published on the VS Code Marketplace".
+  Tick each box as you go: your progress is saved in this browser.</p>
+</header>
+
+<div class="progress">
+  <div class="progress-row">
+    <span id="progressText">0 of 0 tasks done</span>
+    <button id="resetBtn" type="button">Reset progress</button>
+  </div>
+  <div class="bar"><div id="progressBar"></div></div>
+</div>
+
+<nav class="toc">
+  <strong>Steps</strong>
+  <ol>
+    <li><a href="#s0">Before you start</a></li>
+    <li><a href="#s1">Rebuild the package with the new icon</a></li>
+    <li><a href="#s2">Save the project in Git</a></li>
+    <li><a href="#s3">Test every feature in VS Code</a></li>
+    <li><a href="#s4">Put the code on GitHub</a></li>
+    <li><a href="#s5">Fill in your own details</a></li>
+    <li><a href="#s6">Create your Marketplace publisher</a></li>
+    <li><a href="#s7">Publish</a></li>
+    <li><a href="#s8">After publishing</a></li>
+    <li><a href="#s9">Optional improvements</a></li>
+    <li><a href="#s10">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<!-- 0 -->
+<section class="step" id="s0">
+  <h2><span class="num">0</span> Before you start <span class="tag time">2 min</span></h2>
+  <p class="why">All commands below are for <strong>PowerShell</strong> in VS Code's terminal (<code>Ctrl+`</code>), opened in the project folder.</p>
+  <ul class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Open the project folder in VS Code and open a terminal there:</p>
+      <pre><code>cd C:\Users\user\Downloads\Git_extension</code></pre>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Check your tools. Already verified on your PC: Node.js <code>v22.11.0</code>, Git <code>2.51</code>, VS Code's <code>code</code> command.</p>
+      <pre><code>node --version
+git --version
+code --version</code></pre>
+    </div></li>
+  </ul>
+</section>
+
+<!-- 1 -->
+<section class="step" id="s1">
+  <h2><span class="num">1</span> Rebuild the package with the new icon <span class="tag req">Required</span> <span class="tag time">2 min</span></h2>
+  <p class="why">The shield icon in <code>media/icon.png</code> was made after the last <code>.vsix</code> was built, so the current package still has the old icon.</p>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Run all automated tests:</p>
+      <pre><code>npm test</code></pre>
+      <div class="expect">Both test files end with <code>ALL PASSED</code> and the last line says <code>All test files passed.</code></div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Build the installable package:</p>
+      <pre><code>npm run vsce:package</code></pre>
+      <div class="expect"><code>DONE Packaged: ...\groupgit-1.0.0.vsix</code></div>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 2 -->
+<section class="step" id="s2">
+  <h2><span class="num">2</span> Save the project in Git <span class="tag req">Required</span> <span class="tag time">3 min</span></h2>
+  <p class="why">This folder is not a Git repository yet, so none of the work has a history or backup. Do this before testing, so you can undo anything that goes wrong.</p>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Set your Git name and email if you have never done it on this PC:</p>
+      <pre><code>git config --global user.name "Your Name"
+git config --global user.email "you@example.com"</code></pre>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Create the repository:</p>
+      <pre><code>git init -b main
+git add .
+git status</code></pre>
+      <div class="warnbox">In the <code>git status</code> list, make sure <code>node_modules/</code>, <code>dist/</code> and <code>*.vsix</code> are <strong>not</strong> listed (the existing <code>.gitignore</code> already excludes them).</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Make the first commit:</p>
+      <pre><code>git commit -m "GroupGit 1.0.0"</code></pre>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 3 -->
+<section class="step" id="s3">
+  <h2><span class="num">3</span> Test every feature in VS Code <span class="tag req">Required</span> <span class="tag time">45–60 min</span></h2>
+  <p class="why">The automated tests cover the Git and file logic, but not the sidebar, buttons and pop-ups. You will simulate a 2-person team on your own PC: <strong>"me"</strong> (where you use GroupGit) and <strong>"teammate"</strong> (driven from the terminal).</p>
+
+  <h3>3a. Set up a fake team</h3>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Create a fake "GitHub" (a bare repo) and two clones. Run in a <strong>new</strong> PowerShell window:</p>
+      <pre><code>mkdir C:\gg-test
+cd C:\gg-test
+git init --bare -b main team.git
+git clone team.git me
+git clone team.git teammate
+cd teammate
+git config user.name "Teammate"
+git config user.email "teammate@example.com"</code></pre>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Start the extension: in the <strong>GroupGit project</strong> window press <code>F5</code>. A second VS Code window opens with <em>[Extension Development Host]</em> in the title.</p>
+      <p>In that new window: <strong>File → Open Folder → <code>C:\gg-test\me</code></strong>, then click the <strong>GroupGit</strong> icon in the left Activity Bar.</p>
+      <div class="expect">The sidebar shows Safe Sync, Secret Leak Guard, Folder Blueprint, Project &amp; Submission Tools and Team Health cards.</div>
+    </div></li>
+  </ol>
+
+  <h3>3b. Feature checklist</h3>
+  <p class="why">Do these in order inside the Extension Development Host window (the <code>me</code> folder).</p>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p><strong>Setup Wizard:</strong> click <em>New Repo Setup Wizard</em> → name → pick <em>React + Node Full-Stack</em> → paste nothing for the URL → <em>Copy Team Invite Message</em>.</p>
+      <div class="expect">Folders, <code>.gitignore</code>, <code>README.md</code> and <code>.groupgit/structure.json</code> appear. The Secret Leak Guard card does <strong>not</strong> show an "Install Commit Guard" banner (the hook was installed). The invite text is on your clipboard.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>First push of main</strong> (GroupGit always shares on feature branches, so push <code>main</code> once by hand). In the <code>me</code> terminal:</p>
+      <pre><code>cd C:\gg-test\me
+git add .
+git commit -m "project setup"
+git push -u origin main</code></pre>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Secret Leak Guard:</strong> create a file <code>.env</code> containing <code>DB_PASSWORD=hunter2</code>, and a file <code>client/src/services/api.js</code> containing <code>const key = "AKIAABCDEFGHIJKLMNOP";</code>. Save both.</p>
+      <div class="expect">The sidebar shows alerts for both. The <code>.env</code> alert has a <em>Protect</em> button.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Click <em>Save My Work</em>.</p>
+      <div class="expect">GroupGit blocks the save and names the file(s). Choose <em>Auto-Fix</em> for the .env file: <code>.env</code> is added to <code>.gitignore</code> and <code>.env.example</code> is created. The AWS key still blocks saving until you delete that line.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Commit Guard (outside GroupGit):</strong> with the key still in <code>api.js</code> (in <code>client/src/services</code>), try committing from the terminal:</p>
+      <pre><code>git add client/src/services/api.js
+git commit -m "test guard"</code></pre>
+      <div class="expect"><code>GroupGit blocked this commit: 1 staged line(s) look like API keys...</code>. Now delete the key line from <code>api.js</code> and save.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Folder Blueprint:</strong> create <code>helper.js</code> in the project root.</p>
+      <div class="expect">The Folder Blueprint card shows "1 Misplaced" with a suggested folder. <em>Save My Work</em> warns, and <em>Save Anyway</em> continues.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Save My Work:</strong> click it → pick <em>feat</em> → type a description.</p>
+      <div class="expect">"Saved work cleanly (...)". Unsaved Files goes to 0.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Share with Team from main:</strong> click <em>Share with Team</em> → task name <code>login</code> → <em>Copy PR Summary</em>.</p>
+      <div class="expect">A branch <code>feature/&lt;your-name&gt;-login</code> is pushed. The message says your commits were moved off "main". The badge at the top of Safe Sync shows the feature branch. Check with <code>git branch -a</code>.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Get Latest Updates (both sides committed):</strong> switch "me" back to main and make a local commit, while the teammate pushes a different change:</p>
+      <pre><code># in C:\gg-test\teammate
+git pull
+"teammate notes" | Out-File -Encoding utf8 teammate.txt
+git add . ; git commit -m "teammate work" ; git push
+
+# in C:\gg-test\me
+git checkout main
+"my notes" | Out-File -Encoding utf8 mine.txt
+git add . ; git commit -m "my work"</code></pre>
+      <p>Then click <em>Get Latest Updates</em> in the sidebar.</p>
+      <div class="expect">"Updated ... from origin/main" and <code>teammate.txt</code> appears. (Before the fix this failed with "divergent branches".)</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Merge conflict:</strong> both edit the same line of the same file:</p>
+      <pre><code># in C:\gg-test\teammate
+git pull
+"version from teammate" | Out-File -Encoding utf8 shared.txt
+git add . ; git commit -m "teammate shared" ; git push
+
+# in C:\gg-test\me (on main)
+"version from me" | Out-File -Encoding utf8 shared.txt
+git add . ; git commit -m "my shared"</code></pre>
+      <p>Click <em>Get Latest Updates</em> → <em>Open Guided Conflict Resolver</em>.</p>
+      <div class="expect">A side-by-side page opens. Pick <em>Combine Both</em> → <em>Mark Resolved &amp; Stage</em>. <code>shared.txt</code> contains both lines and no <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> markers. Finish with <em>Save My Work</em>.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Undo (Time Machine):</strong> make a small change → <em>Save My Work</em> → <em>Undo Last Action</em> → pick "Undo last local save".</p>
+      <div class="expect">The commit disappears but your edit is still in the file. Also try deleting a tracked file and recovering it from the Time Machine.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Migrate Local Folder:</strong> make a messy folder somewhere else:</p>
+      <pre><code>mkdir C:\gg-test\messy\components
+"x" | Out-File C:\gg-test\messy\components\Navbar.jsx
+"x" | Out-File C:\gg-test\messy\userController.js
+"SECRET=1" | Out-File C:\gg-test\messy\.env</code></pre>
+      <p>Click <em>Migrate Local Folder</em> → choose <code>C:\gg-test\messy</code> → <em>Copy Files into Blueprint</em>.</p>
+      <div class="expect">The preview lists 2 files (not <code>.env</code>), with blueprint destinations. After copying, they exist in the blueprint folders and the originals are untouched.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>README &amp; Viva Cheat Sheet:</strong> run it twice: once choosing README (you should get a "README.md already exists" prompt → try <em>Save as README.generated.md</em>), once choosing Viva.</p>
+      <div class="expect">Your original README is untouched. <code>VIVA_PREP.md</code> lists your commits and files.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Prepare Submission Drop:</strong> click it → read the pre-flight results → export the zip → create the tag → <em>Push Tag</em>.</p>
+      <div class="expect">Open the zip: no <code>.git</code>, <code>node_modules</code> or <code>.env</code>; files listed in <code>.gitignore</code> are absent. <code>git ls-remote --tags origin</code> shows <code>v1.0-submission</code>.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Team Health:</strong> look at the last card.</p>
+      <div class="expect">Both you and "Teammate" are listed with commit counts and folders.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Command Palette:</strong> press <code>Ctrl+Shift+P</code>, type <code>GroupGit</code>.</p>
+      <div class="expect">14 commands are listed and each one opens without an error.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Install the real package</strong> (tests the .vsix exactly as users will get it). Close the Development Host, then:</p>
+      <pre><code>code --install-extension C:\Users\user\Downloads\Git_extension\groupgit-1.0.0.vsix</code></pre>
+      <p>Reload VS Code, open <code>C:\gg-test\me</code> and check the sidebar works. Remove it again afterwards if you like:</p>
+      <pre><code>code --uninstall-extension groupgit-oss.groupgit</code></pre>
+    </div></li>
+  </ol>
+  <div class="note">If anything behaves differently from "Expected", note the exact message (and the <strong>Help → Toggle Developer Tools → Console</strong> output) before changing code.</div>
+</section>
+
+<!-- 4 -->
+<section class="step" id="s4">
+  <h2><span class="num">4</span> Put the code on GitHub <span class="tag req">Required</span> <span class="tag time">10 min</span></h2>
+  <p class="why">The Marketplace page links to your repository, and the README's links point there.</p>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>On <a href="https://github.com/new" target="_blank" rel="noopener">github.com/new</a> create an <strong>empty public</strong> repository (no README, no .gitignore, no license: the project has them already). Example name: <code>groupgit</code>.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Connect and push (replace <code>YOUR-USERNAME</code>):</p>
+      <pre><code>git remote add origin https://github.com/YOUR-USERNAME/groupgit.git
+git push -u origin main</code></pre>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 5 -->
+<section class="step" id="s5">
+  <h2><span class="num">5</span> Fill in your own details <span class="tag req">Required</span> <span class="tag time">5 min</span></h2>
+  <p class="why">These are placeholders right now.</p>
+  <table>
+    <tr><th>File</th><th>Field</th><th>Change to</th></tr>
+    <tr><td><code>package.json</code></td><td><code>"publisher": "groupgit-oss"</code></td><td>Your publisher ID from step 6 (must match exactly)</td></tr>
+    <tr><td><code>package.json</code></td><td><code>"repository" → "url"</code></td><td><code>https://github.com/YOUR-USERNAME/groupgit</code></td></tr>
+    <tr><td><code>LICENSE</code></td><td><code>Copyright (c) 2026 GroupGit contributors</code></td><td>Your name or your team's name (optional)</td></tr>
+  </table>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Optionally also add these to <code>package.json</code> (next to <code>"repository"</code>) so the Marketplace shows "Issues" and "Homepage" links:</p>
+      <pre><code>"bugs": { "url": "https://github.com/YOUR-USERNAME/groupgit/issues" },
+"homepage": "https://github.com/YOUR-USERNAME/groupgit#readme",</code></pre>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Edit the fields in the table, then rebuild, test and commit:</p>
+      <pre><code>npm test
+npm run vsce:package
+git add .
+git commit -m "Set publisher and repository details"
+git push</code></pre>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 6 -->
+<section class="step" id="s6">
+  <h2><span class="num">6</span> Create your Marketplace publisher <span class="tag req">Required</span> <span class="tag time">15 min</span></h2>
+  <p class="why">Publishing needs a Microsoft account, an Azure DevOps access token, and a publisher ID. All free.</p>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Sign in at <a href="https://dev.azure.com" target="_blank" rel="noopener">dev.azure.com</a> with a Microsoft account and create an organization if it asks (any name).</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Create a <strong>Personal Access Token</strong>: top-right <em>User settings</em> → <em>Personal access tokens</em> → <em>New Token</em>.</p>
+      <ul>
+        <li><strong>Organization:</strong> <em>All accessible organizations</em> (important)</li>
+        <li><strong>Expiration:</strong> up to 1 year</li>
+        <li><strong>Scopes:</strong> <em>Custom defined</em> → <em>Show all scopes</em> → <strong>Marketplace → Manage</strong></li>
+      </ul>
+      <div class="warnbox">Copy the token immediately and keep it private, like a password. Never paste it into code, a commit, or a chat.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Create the publisher at <a href="https://marketplace.visualstudio.com/manage" target="_blank" rel="noopener">marketplace.visualstudio.com/manage</a> → <em>Create publisher</em>. The <strong>ID</strong> (lowercase, e.g. <code>sakith-dev</code>) is permanent and goes into <code>package.json</code> → <code>"publisher"</code> (step 5).</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Log in from the terminal (it asks for the token):</p>
+      <pre><code>npx --yes @vscode/vsce@3.2.2 login YOUR-PUBLISHER-ID</code></pre>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 7 -->
+<section class="step" id="s7">
+  <h2><span class="num">7</span> Publish <span class="tag req">Required</span> <span class="tag time">5 min (+ a few minutes for review)</span></h2>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Final check, then publish:</p>
+      <pre><code>npm test
+npm run vsce:publish</code></pre>
+      <div class="expect"><code>DONE Published YOUR-PUBLISHER-ID.groupgit v1.0.0.</code> The Marketplace runs an automatic scan; the page usually goes live within minutes.</div>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Tag the release in Git:</p>
+      <pre><code>git tag v1.0.0
+git push origin v1.0.0</code></pre>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 8 -->
+<section class="step" id="s8">
+  <h2><span class="num">8</span> After publishing <span class="tag time">10 min</span></h2>
+  <ol class="tasks">
+    <li><input type="checkbox"><div>
+      <p>Open <code>https://marketplace.visualstudio.com/items?itemName=YOUR-PUBLISHER-ID.groupgit</code> and check the icon, description and README display correctly.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Uninstall your local test copy, then install from the Extensions panel (search "GroupGit") to confirm users can find it.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p>Share it with your class/team: the install link is the Marketplace URL above, or <code>code --install-extension YOUR-PUBLISHER-ID.groupgit</code>.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>For every future update:</strong> add a section to <code>CHANGELOG.md</code>, then let vsce raise the version and publish in one go:</p>
+      <pre><code>npm test
+npx --yes @vscode/vsce@3.2.2 publish patch --no-dependencies   # 1.0.0 -> 1.0.1
+git push --follow-tags</code></pre>
+      <p>Use <code>minor</code> instead of <code>patch</code> for new features (1.0.x → 1.1.0).</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><span class="tag opt">Optional</span> Also publish to <a href="https://open-vsx.org" target="_blank" rel="noopener">Open VSX</a> so users of VSCodium, Cursor and Windsurf can install it: create an account and token there, then:</p>
+      <pre><code>npx --yes ovsx publish groupgit-1.0.0.vsix -p YOUR-OPEN-VSX-TOKEN</code></pre>
+    </div></li>
+  </ol>
+</section>
+
+<!-- 9 -->
+<section class="step" id="s9">
+  <h2><span class="num">9</span> Optional improvements <span class="tag opt">Optional</span></h2>
+  <p class="why">Not needed for 1.0, but worth considering for later versions.</p>
+  <ul class="tasks">
+    <li><input type="checkbox"><div>
+      <p><strong>Update Node.js to 22.12+ (or the current LTS)</strong> from <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>. Then you can remove <code>@3.2.2</code> from the <code>vsce:package</code> / <code>vsce:publish</code> scripts in <code>package.json</code>.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>First push of main from GroupGit:</strong> today a brand-new repo needs one manual <code>git push -u origin main</code> (step 3b). The Setup Wizard could make the first commit and push it.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Settings:</strong> let teams configure protected branch names (currently fixed to main/master/production/release) and the stale-branch age (7 days).</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>"Move file" button</strong> on each Folder Blueprint warning, so misplaced files can be fixed in one click.</p>
+    </div></li>
+    <li><input type="checkbox"><div>
+      <p><strong>Automatic tests on GitHub</strong> (GitHub Actions running <code>npm run typecheck</code> and <code>npm test</code> on every push).</p>
+    </div></li>
+  </ul>
+</section>
+
+<!-- 10 -->
+<section class="step" id="s10">
+  <h2><span class="num">10</span> Troubleshooting</h2>
+  <details>
+    <summary><code>ERR_REQUIRE_ESM</code> when packaging or publishing</summary>
+    <p>You ran the newest <code>vsce</code>, which needs Node.js 22.12+. Use the npm scripts (<code>npm run vsce:package</code> / <code>npm run vsce:publish</code>), which pin version 3.2.2, or update Node.js.</p>
+  </details>
+  <details>
+    <summary><code>401</code> / "Access Denied" / "Failed request" when logging in or publishing</summary>
+    <p>The token was created for a single organization or without the right scope. Create a new token with <strong>All accessible organizations</strong> and <strong>Marketplace → Manage</strong>, then run the login command again.</p>
+  </details>
+  <details>
+    <summary>"Publisher ... is not found" or "publisher doesn't match"</summary>
+    <p>The <code>"publisher"</code> value in <code>package.json</code> must be exactly the publisher <strong>ID</strong> (not its display name) from marketplace.visualstudio.com/manage.</p>
+  </details>
+  <details>
+    <summary>"The extension name/display name is already taken"</summary>
+    <p>Change <code>"displayName"</code> (and if needed <code>"name"</code>) in <code>package.json</code>, e.g. "GroupGit for Student Teams", then package and publish again.</p>
+  </details>
+  <details>
+    <summary>F5 opens the window but the GroupGit icon is missing</summary>
+    <p>Check the <em>Debug Console</em> in the original window for build errors, run <code>npm run compile</code>, and press F5 again. Make sure you opened a folder in the Development Host window.</p>
+  </details>
+  <details>
+    <summary>"Install Commit Guard" says another tool already has a pre-commit hook</summary>
+    <p>The project uses Husky or similar. GroupGit leaves that hook alone on purpose; GroupGit's own buttons still check for secrets.</p>
+  </details>
+  <details>
+    <summary>Get Latest Updates says "does not exist on origin yet"</summary>
+    <p>Your current branch has never been uploaded. Click <em>Share with Team</em> first.</p>
+  </details>
+  <details>
+    <summary>Tests fail after you change code</summary>
+    <p>Run <code>npm run typecheck</code> first for type errors, then <code>npm test</code>. Each failing check prints <code>FAIL</code> with what it got instead.</p>
+  </details>
+</section>
+
+<footer>GroupGit launch guide · generated 22 Dec 2026 · progress is stored only in this browser</footer>
+</div>
+
+<script>
+(function () {
+  var KEY = 'groupgit-launch-guide-v1';
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('.tasks input[type=checkbox]'));
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { saved = {}; }
+
+  function update() {
+    var done = 0;
+    var state = {};
+    boxes.forEach(function (b, i) {
+      state[i] = b.checked;
+      if (b.checked) done++;
+      b.closest('li').classList.toggle('done', b.checked);
+    });
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    document.getElementById('progressText').textContent = done + ' of ' + boxes.length + ' tasks done';
+    document.getElementById('progressBar').style.width = (boxes.length ? (done / boxes.length) * 100 : 0) + '%';
+  }
+
+  boxes.forEach(function (b, i) {
+    b.checked = !!saved[i];
+    b.addEventListener('change', update);
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', function () {
+    if (!confirm('Clear all ticks?')) return;
+    boxes.forEach(function (b) { b.checked = false; });
+    update();
+  });
+
+  document.querySelectorAll('pre').forEach(function (pre) {
+    var btn = document.createElement('button');
+    btn.className = 'copy';
+    btn.type = 'button';
+    btn.textContent = 'Copy';
+    btn.addEventListener('click', function () {
+      var text = pre.querySelector('code').innerText;
+      function done() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else {
+        fallback();
+      }
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) { btn.textContent = 'Select & copy'; }
+        document.body.removeChild(ta);
+      }
+    });
+    pre.appendChild(btn);
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>

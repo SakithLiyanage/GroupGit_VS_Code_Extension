@@ -11,3 +11,4 @@ esbuild.js
 test/**
 scripts/**
 .github/**
+LAUNCH_GUIDE.html
