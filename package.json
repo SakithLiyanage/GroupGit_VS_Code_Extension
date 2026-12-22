@@ -3,7 +3,7 @@
   "displayName": "GroupGit — Team Git Made Safe",
   "description": "Beginner-friendly Git workflow, folder architecture enforcer, secret leak guard, guided conflict resolver, and submission packager for university group projects.",
   "version": "1.0.0",
-  "publisher": "groupgit-oss",
+  "publisher": "sakithliyanage",
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -12,7 +12,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/groupgit-oss/groupgit"
+    "url": "https://github.com/SakithLiyanage/groupgit"
   },
   "engines": {
     "vscode": "^1.85.0"
