@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+- Submission Drop could put files listed in `.gitignore` (for example `secrets.json` or `venv/`) into
+  the zip when the project folder has more than one name, as on macOS (`/var` is a link to
+  `/private/var`), with Windows short folder names, or when opened through a symlink or junction.
+
 ## 1.1.0
 
 ### New

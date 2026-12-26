@@ -100,10 +100,12 @@ async function listProjectFilesViaGit(workspaceRoot: string): Promise<string[] |
     if (!(await git.checkIsRepo())) {
       return undefined;
     }
-    // --show-toplevel guard: only use git listing when the workspace IS the repo root,
-    // otherwise paths would be relative to a different folder.
-    const top = (await git.raw(['rev-parse', '--show-toplevel'])).trim();
-    if (path.resolve(top).toLowerCase() !== path.resolve(workspaceRoot).toLowerCase()) {
+    // Only use the Git listing when the workspace IS the repository root, otherwise paths would be
+    // relative to a different folder. Ask Git (empty prefix = at the root) instead of comparing
+    // folder names: the same folder can have several names (macOS /var -> /private/var, Windows
+    // 8.3 short names, symlinks, junctions), and a wrong "no" here put ignored files in the zip.
+    const prefix = (await git.raw(['rev-parse', '--show-prefix'])).trim();
+    if (prefix !== '') {
       return undefined;
     }
     const raw = await git.raw(['ls-files', '-z', '--cached', '--others', '--exclude-standard']);

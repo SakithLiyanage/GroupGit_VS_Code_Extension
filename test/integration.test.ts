@@ -161,6 +161,19 @@ async function main() {
   const year = fs.statSync(path.join(ex, 'app.py')).mtime.getFullYear();
   check('zip stores real file dates', year >= 2024, String(year));
 
+  // The same project opened through a second name for its folder (macOS /var -> /private/var,
+  // Windows 8.3 short names, symlinked or junctioned folders) must still follow .gitignore.
+  const alias = path.join(base, 'zipws-alias');
+  fs.symlinkSync(zp, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const aliasOut = path.join(base, 'alias.zip');
+  await createCleanSubmissionZip(alias, aliasOut);
+  const aliasListing = (
+    process.platform === 'win32'
+      ? execFileSync(winTar, ['-tf', aliasOut], { encoding: 'utf8' })
+      : execFileSync('unzip', ['-Z1', aliasOut], { encoding: 'utf8' })
+  ).split(/\r?\n/).filter(Boolean).sort();
+  check('zip via a symlinked/aliased folder still honors .gitignore', JSON.stringify(aliasListing) === JSON.stringify(['.gitignore', 'app.py']), JSON.stringify(aliasListing));
+
   // ---------- commit guard hook ----------
   const hk = path.join(base, 'hook');
   fs.mkdirSync(hk);
