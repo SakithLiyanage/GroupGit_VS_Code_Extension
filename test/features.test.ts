@@ -129,7 +129,13 @@ async function main() {
     // ---------- Before/after content ----------
     write(alice, 'a.txt', 'line1 changed\nline2\n');
     const head = await aliceGit.getHeadContent('a.txt');
-    check('diff view gets the last saved version', head?.replace(/\r\n/g, '\n').trim() === 'line1\nline2', JSON.stringify(head));
+    check('diff view gets the last saved version, final newline included', head === 'line1\nline2\n', JSON.stringify(head));
+    // With Windows-style checkouts the saved version uses the same CRLF endings as the file on disk.
+    git(alice, 'config', 'core.autocrlf', 'true');
+    const crlf = await aliceGit.getHeadContent('a.txt');
+    git(alice, 'config', 'core.autocrlf', 'false');
+    check('saved version follows the checkout\'s line endings', crlf === 'line1\r\nline2\r\n', JSON.stringify(crlf));
+    check('missing files have no saved version', (await aliceGit.getHeadContent('nope/missing.txt')) === undefined);
     write(alice, 'brand-new.txt', 'new\n');
     check('new files have no saved version', (await aliceGit.getHeadContent('brand-new.txt')) === undefined);
 

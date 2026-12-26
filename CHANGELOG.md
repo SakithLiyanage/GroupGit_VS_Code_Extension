@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 ### New
 - **See what changed**: click a file in Unsaved Changes for a side-by-side view against your last save.
@@ -56,6 +56,8 @@
   GitHub (for example main's latest commit). Only saves on no remote branch are offered now.
 - The health strip cut off "1 to move" at the default sidebar width (now "Move 1"), and count badges
   showed on folders that are not Git repositories.
+- The before/after view dropped the file's final newline (a fake change on the last line of every
+  diff) and could differ on every line in Windows CRLF checkouts.
 - The before/after view kept showing the old "last save" after a new save, pull or branch switch.
 
 ## 1.0.0

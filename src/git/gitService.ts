@@ -156,12 +156,18 @@ export class GitService {
     });
   }
 
-  /** The last saved (HEAD) version of a file, or undefined if it is new or unreadable. */
+  /**
+   * The last saved (HEAD) version of a file, exactly as Git would write it to disk, or undefined
+   * if it is new or unreadable. Not trimmed (a trimmed copy loses the final newline, which shows as
+   * a fake change on the last line of every diff), and `--filters` applies the same line-ending
+   * conversion as the working copy, so Windows CRLF checkouts do not differ on every line.
+   */
   public async getHeadContent(relPath: string): Promise<string | undefined> {
     try {
       const [spec] = await this.toTopPathspecs([relPath]);
       const fromRoot = spec.slice(':(top)'.length);
-      return await this.git.raw(['show', `HEAD:${fromRoot}`]);
+      const untrimmed = simpleGit({ baseDir: this.workspaceRoot, binary: 'git', trimmed: false });
+      return await untrimmed.raw(['cat-file', '--filters', `HEAD:${fromRoot}`]);
     } catch {
       return undefined;
     }
