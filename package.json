@@ -136,6 +136,11 @@
         "title": "GroupGit: Tidy Up After Merge (back to main, delete finished branch)"
       },
       {
+        "command": "groupgit.setDeadline",
+        "title": "GroupGit: Set Submission Deadline",
+        "icon": "$(calendar)"
+      },
+      {
         "command": "groupgit.openWalkthrough",
         "title": "GroupGit: Open Getting Started Guide",
         "icon": "$(book)"
@@ -237,6 +242,13 @@
           "minimum": 0,
           "maximum": 120,
           "markdownDescription": "How often (in minutes) GroupGit quietly checks GitHub for your team's new commits and tells you when they arrive. `0` turns it off. Checks only run while VS Code is focused and never ask for a password."
+        },
+        "groupgit.submissionDeadline": {
+          "type": "string",
+          "default": "",
+          "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}([ T]\\d{2}:\\d{2})?$",
+          "patternErrorMessage": "Use YYYY-MM-DD or YYYY-MM-DD HH:MM, for example 2027-01-15 17:00.",
+          "markdownDescription": "Your project's due date, `YYYY-MM-DD` (end of that day) or `YYYY-MM-DD HH:MM`. The sidebar shows a countdown and, in the last 3 days, a reminder to run **Prepare Submission**. Set it per project (Workspace settings) so the whole team sees the same date."
         },
         "groupgit.protectedBranches": {
           "type": "array",

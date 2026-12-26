@@ -10,6 +10,7 @@ import { suggestCommitMessage } from '../src/git/commitSuggest';
 import { GitService, quietGitEnv, setProtectedBranches } from '../src/git/gitService';
 import { findProblemFiles, isCoveredBy } from '../src/security/fileGuard';
 import { TimeMachineService } from '../src/git/rollback';
+import { describeDeadline, parseDeadline } from '../src/deadline';
 
 let failures = 0;
 function check(name: string, cond: boolean, extra = '') {
@@ -55,6 +56,24 @@ async function main() {
   const many = suggestCommitMessage(['a', 'b', 'c', 'd', 'e'].map((n) => ({ path: `src/${n}.js`, kind: 'modified' as const })));
   check('many files are summarised', many.description === 'update a, b and 3 more files', many.description);
   check('suggestion always fits the 100 character limit', suggestCommitMessage(Array.from({ length: 40 }, (_, i) => ({ path: `src/a-very-long-file-name-number-${i}.js`, kind: 'modified' as const }))).description.length <= 90);
+
+  // ---------- Submission deadline ----------
+  const now = new Date(2027, 0, 10, 12, 0); // Sun 10 Jan 2027, noon (local time)
+  check('deadline: date only means end of that day', parseDeadline('2027-01-15')?.date.getHours() === 23);
+  check('deadline: date and time', parseDeadline('2027-01-15 17:30')?.date.getMinutes() === 30 && !!parseDeadline('2027-01-15T17:30'));
+  check('deadline: impossible dates rejected', !parseDeadline('2027-02-30') && !parseDeadline('2027-01-15 25:00') && !parseDeadline('15/01/2027') && !parseDeadline('soon'));
+  check('deadline: empty = none', describeDeadline('', now) === undefined && describeDeadline(undefined, now) === undefined && describeDeadline('nope', now) === undefined);
+  const far = describeDeadline('2027-01-25', now);
+  check('deadline: far away is calm', far?.label === 'Due in 16 days' && far.tone === 'info', JSON.stringify(far));
+  const soon = describeDeadline('2027-01-12', now);
+  check('deadline: 3 days or less warns', soon?.label === 'Due in 3 days' && soon.tone === 'warn', JSON.stringify(soon));
+  const today = describeDeadline('2027-01-10 17:00', now);
+  check('deadline: same day counts hours', today?.label === 'Due in 5 hours' && today.tone === 'danger', JSON.stringify(today));
+  check('deadline: last hour', describeDeadline('2027-01-10 12:30', now)?.label === 'Due in under an hour');
+  const late = describeDeadline('2027-01-08', now);
+  check('deadline: overdue by days', late?.overdue === true && late.label === 'Overdue by 1 day' && late.tone === 'danger', JSON.stringify(late));
+  check('deadline: overdue by hours', describeDeadline('2027-01-10 09:00', now)?.label === 'Overdue by 3 hours');
+  check('deadline: singular day', describeDeadline('2027-01-11', now)?.label === 'Due in 2 days' && describeDeadline('2027-01-11 11:00', now)?.label === 'Due in 23 hours');
 
   // ---------- Quiet background environment ----------
   const saved = { EDITOR: process.env.EDITOR, GIT_ASKPASS: process.env.GIT_ASKPASS };
@@ -305,6 +324,63 @@ async function main() {
     check('subfolder: edited file offered', !!subDiscard);
     await subTm.executeCheckpoint(subDiscard!);
     check('subfolder: edits thrown away', read(alice, 'sub/inner.txt') === 'v1\n');
+
+    // ---------- Who is working on what + "a teammate changed files you are editing" ----------
+    // Alice still has an unsaved edit to a.txt (brought back above) and an unpushed save (fresh.txt).
+    git(bob, 'fetch', '-q');
+    git(bob, 'checkout', '-q', '-b', 'feature/bob-a', 'origin/main');
+    write(bob, 'a.txt', 'bob rewrote line1\nline2\n');
+    write(bob, 'fresh.txt', 'bob also made fresh\n');
+    git(bob, 'add', '.');
+    git(bob, 'commit', '-qm', 'fix: bob a');
+    git(bob, 'push', '-q', '-u', 'origin', 'feature/bob-a');
+    // A branch nobody touched for two months is not "being worked on".
+    git(bob, 'checkout', '-q', '-b', 'feature/bob-old', 'origin/main');
+    write(bob, 'a.txt', 'ancient\n');
+    execFileSync('git', ['commit', '-qam', 'old work'], {
+      cwd: bob,
+      env: { ...process.env, GIT_COMMITTER_DATE: '2020-01-01T10:00:00', GIT_AUTHOR_DATE: '2020-01-01T10:00:00' },
+    });
+    git(bob, 'push', '-q', '-u', 'origin', 'feature/bob-old');
+
+    await aliceGit.fetchQuietly();
+    let st = await aliceGit.getStatus();
+    const team = await aliceGit.getTeamBranches(st);
+    const bobA = team.find((b) => b.branch === 'feature/bob-a');
+    check('team branches list a teammate\'s active branch', bobA?.author === 'Bob' && /ago/.test(bobA.relativeDate), JSON.stringify(team.map((b) => b.branch)));
+    check('team branches skip long-inactive branches', !team.some((b) => b.branch === 'feature/bob-old'));
+    check('team branches skip origin/HEAD', !team.some((b) => b.branch === 'HEAD' || b.branch === ''));
+    check('team branches are newest first', team[0]?.branch === 'feature/bob-a', team[0]?.branch);
+
+    const overlaps = await aliceGit.getTeammateOverlaps(st, team);
+    const ov = overlaps.find((o) => o.branch === 'feature/bob-a');
+    check('overlap: unsaved edit + teammate change on the same file', !!ov && ov.files.includes('a.txt') && ov.author === 'Bob', JSON.stringify(overlaps));
+    check('overlap: unpushed save + teammate change on the same file', !!ov && ov.files.includes('fresh.txt'), JSON.stringify(ov?.files));
+    check('overlap: branches that changed nothing of yours are silent', !overlaps.some((o) => o.branch === 'feature/bob-nav'));
+    check('overlap: files only one side changed are not listed', !ov?.files.includes('b.txt'));
+
+    const subGit = new GitService(path.join(alice, 'sub'));
+    const subOv = await subGit.getTeammateOverlaps(await subGit.getStatus(), team);
+    check('overlap: paths are relative to an opened subfolder', !!subOv.find((o) => o.files.includes('../a.txt')), JSON.stringify(subOv));
+
+    // Once Bob's work is merged into Alice's branch, it no longer counts as an overlap.
+    git(alice, 'stash', '-q');
+    git(alice, 'merge', '-q', '-X', 'ours', '--no-edit', 'origin/feature/bob-a');
+    git(alice, 'stash', 'pop', '-q');
+    st = await aliceGit.getStatus();
+    const afterMerge = await aliceGit.getTeammateOverlaps(st, await aliceGit.getTeamBranches(st));
+    check('overlap: merged-in branches report nothing', !afterMerge.some((o) => o.branch === 'feature/bob-a'), JSON.stringify(afterMerge));
+
+    git(alice, 'push', '-q', '-u', 'origin', 'feature/alice-fresh');
+    st = await aliceGit.getStatus();
+    check('your own pushed branch is marked as yours', !!(await aliceGit.getTeamBranches(st)).find((b) => b.branch === 'feature/alice-fresh' && b.isYours));
+    check('repo-relative path from a subfolder', (await subGit.toRepoRelative('inner.txt')) === 'sub/inner.txt');
+
+    // Nothing changed locally: no overlap work at all.
+    git(alice, 'checkout', '-q', '--', '.');
+    git(alice, 'clean', '-qfd');
+    st = await aliceGit.getStatus();
+    check('overlap: nothing to compare when you have no changes', (await aliceGit.getTeammateOverlaps(st, await aliceGit.getTeamBranches(st))).length === 0);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

@@ -124,6 +124,8 @@ function baseState(): SidebarState {
     commitGuardInstalled: true,
     recentCommits: [{ hash: 'abc1234', message: 'feat: <b>nav</b>', author: 'Alice', relativeDate: '2 hours ago' }],
     remoteWebUrl: 'https://github.com/team/proj',
+    teamBranches: [],
+    overlaps: [],
     lastUpdated: '10:00:00',
   };
 }
@@ -185,6 +187,59 @@ const noRepoHtml = renderWith((s) => { s.git.isGitRepo = false; s.git.behind = 2
 check('no count badges outside a Git repository', !noRepoHtml.includes('class="count'));
 const moveHtml = renderWith((s) => { s.structure.hasBlueprint = true; s.structure.warnings = [{ filePath: 'x.js', reason: 'r', suggestedTarget: 's/x.js', suggestedDescription: 'd' }]; });
 check('health label fits the strip', moveHtml.includes('>Move 1<'));
+
+// ---------- Per-file actions, teammate heads-up, who's working on what, deadline ----------
+const filesHtml = renderWith((s) => {
+  s.git.uncommittedCount = 4;
+  s.git.changedFiles = [
+    { path: 'src/a.js', kind: 'modified' },
+    { path: 'src/new.js', kind: 'untracked' },
+    { path: 'old.js', kind: 'deleted' },
+    { path: 'x.js', kind: 'conflicted' },
+  ];
+});
+check('modified files can be thrown away from the list', filesHtml.includes('data-discard="src/a.js"'));
+check('only modified files offer throw away', (filesHtml.match(/data-discard=/g) || []).length === 1);
+check('changed files can be opened directly', filesHtml.includes('data-open="src/a.js"') && filesHtml.includes('data-open="src/new.js"'));
+check('deleted files have no open button', !filesHtml.includes('data-open="old.js"'));
+check('no buttons nested inside buttons', !/<button[^>]*class="row"[^>]*>(?:(?!<\/button>).)*<button/s.test(filesHtml));
+check('throw-away button is disabled while busy', (() => {
+  messageHandler!({ data: { type: 'busy', action: 'saveMyWork' } });
+  const html = root.innerHTML;
+  messageHandler!({ data: { type: 'busy', action: null } });
+  return /data-discard="src\/a.js" disabled/.test(html);
+})());
+
+const overlapHtml = renderWith((s) => {
+  s.git.uncommittedCount = 1;
+  s.git.behind = 1;
+  s.git.changedFiles = [{ path: 'src/login.js', kind: 'modified' }];
+  s.overlaps = [{ branch: 'feature/<bob>-nav', author: 'Bob <script>', relativeDate: '2 hours ago', files: ['src/login.js', 'b.js', 'c.js'] }];
+});
+check('heads-up banner names the teammate', overlapHtml.includes('Heads-up') && overlapHtml.includes('Bob &lt;script&gt;'));
+check('heads-up escapes branch names', overlapHtml.includes('feature/&lt;bob&gt;-nav') && !overlapHtml.includes('<bob>'));
+check('heads-up summarises long file lists', overlapHtml.includes('and 1 more'));
+check('heads-up offers Get Latest when behind', /Get Latest Now/.test(overlapHtml));
+check('overlapping file is marked in the list', overlapHtml.includes('class="overlap"'));
+const overlapConflict = renderWith((s) => { s.git.conflictedFiles = ['a.js']; s.overlaps = [{ branch: 'b', author: 'Bob', relativeDate: 'now', files: ['a.js'] }]; });
+check('heads-up waits while a conflict is open', !overlapConflict.includes('Heads-up'));
+
+const teamHtml = renderWith((s) => {
+  s.teamBranches = [
+    { branch: 'feature/bob-nav', author: 'Bob', relativeDate: '3 hours ago', timestamp: 1, isYours: false },
+    { branch: 'main', author: 'Alice', relativeDate: '1 day ago', timestamp: 0, isYours: true },
+  ];
+});
+check('team shows who is working on what', teamHtml.includes('Working on now') && teamHtml.includes('feature/bob-nav') && teamHtml.includes('>3 hours<'));
+check('your own branch is labelled', teamHtml.includes('>yours<'));
+check('no "working on" list without remote branches', !renderWith(() => undefined).includes('Working on now'));
+
+const soonHtml = renderWith((s) => { s.deadline = { value: '2027-01-02', label: 'Due in 2 days', dueText: 'Sat, 2 Jan', tone: 'warn', overdue: false }; });
+check('deadline countdown chip in the header', /class="chip warn" data-action="setDeadline"/.test(soonHtml) && soonHtml.includes('Due in 2 days'));
+check('deadline close: reminder to prepare the submission', soonHtml.includes('Submission due in 2 days') && soonHtml.includes('data-action="submissionDrop"'));
+const farHtml = renderWith((s) => { s.deadline = { value: '2027-03-01', label: 'Due in 60 days', dueText: 'Mon, 1 Mar', tone: 'info', overdue: false }; });
+check('deadline far away: chip only, no reminder banner', farHtml.includes('Due in 60 days') && !farHtml.includes('Submission due in'));
+check('deadline can be set from Tools', renderWith(() => undefined).includes('data-action="setDeadline"'));
 const noRemoteHtml = renderWith((s) => { s.git.hasRemote = false; s.git.tracking = undefined; s.remoteWebUrl = undefined; });
 check('workflow track dims steps that need a remote', (noRemoteHtml.match(/class="step off"/g) || []).length === 2);
 

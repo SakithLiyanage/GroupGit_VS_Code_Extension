@@ -14,7 +14,8 @@ import {
   installPreCommitGuard,
   isPreCommitGuardInstalled,
 } from './security/hookInstaller';
-import { runUndoTimeMachine } from './git/rollback';
+import { runUndoTimeMachine, TimeMachineService } from './git/rollback';
+import { describeDeadline, parseDeadline } from './deadline';
 import { runProjectMigrator } from './migrator/migrator';
 import {
   addToGitignore,
@@ -137,6 +138,12 @@ export function activate(context: vscode.ExtensionContext): void {
         case 'openWalkthrough':
           await openWalkthrough();
           break;
+        case 'discardFile':
+          await runExclusive('discardFile', () => handleDiscardFile(msg.filePath));
+          break;
+        case 'setDeadline':
+          await handleSetDeadline();
+          break;
         case 'copyText':
           await vscode.env.clipboard.writeText(msg.text);
           vscode.window.setStatusBarMessage(`$(check) Copied "${msg.text}"`, 2500);
@@ -236,6 +243,12 @@ export function activate(context: vscode.ExtensionContext): void {
     if (structure.hasBlueprint && structure.warnings.length > 0) {
       tip.push(`${structure.warnings.length} misplaced file(s)`);
     }
+    if (state.overlaps.length > 0) {
+      tip.push(`Heads-up: ${state.overlaps.map((o) => o.author).filter((a, i, all) => all.indexOf(a) === i).join(', ')} also changed files you are editing`);
+    }
+    if (state.deadline) {
+      tip.push(`Submission: ${state.deadline.label} (${state.deadline.dueText})`);
+    }
 
     statusBar.text = parts.join(' ');
     const md = new vscode.MarkdownString(tip.join('  \n'));
@@ -297,6 +310,9 @@ export function activate(context: vscode.ExtensionContext): void {
       contributions: { totalCommits: 0, members: [], staleBranches: [] },
       commitGuardInstalled: false,
       recentCommits: [],
+      teamBranches: [],
+      overlaps: [],
+      deadline: describeDeadline(vscode.workspace.getConfiguration('groupgit').get<string>('submissionDeadline')),
       lastUpdated: now,
     };
 
@@ -329,13 +345,15 @@ export function activate(context: vscode.ExtensionContext): void {
     const activeSet = new Set(activeFiles);
     const filteredFindings = rawSecrets.findings.filter((f) => activeSet.has(f.filePath));
 
-    const [remoteWebUrl, pullRequestUrl, cleanup] = gitStatus.remoteName
+    const [remoteWebUrl, pullRequestUrl, cleanup, teamBranches] = gitStatus.remoteName
       ? await Promise.all([
           gitService.getRemoteWebUrl(gitStatus.remoteName),
           gitService.getPullRequestUrl(gitStatus),
           gitService.getMergedBranchInfo(gitStatus),
+          gitService.getTeamBranches(gitStatus),
         ])
-      : [undefined, undefined, undefined];
+      : [undefined, undefined, undefined, []];
+    const overlaps = await gitService.getTeammateOverlaps(gitStatus, teamBranches).catch(() => []);
 
     return {
       git: gitStatus,
@@ -351,6 +369,9 @@ export function activate(context: vscode.ExtensionContext): void {
       remoteWebUrl,
       pullRequestUrl,
       cleanup,
+      teamBranches,
+      overlaps,
+      deadline: base.deadline,
       lastUpdated: now,
     };
   }
@@ -952,6 +973,75 @@ export function activate(context: vscode.ExtensionContext): void {
     await refreshState();
   }
 
+  /** Throws away one file's unsaved edits, keeping them as a backup the Time Machine can restore. */
+  async function handleDiscardFile(relPath: string): Promise<void> {
+    const root = getWorkspaceRoot();
+    if (!root) {
+      return;
+    }
+    const name = relPath.split('/').pop() ?? relPath;
+    const go = await vscode.window.showWarningMessage(
+      `Throw away your unsaved edits to "${name}"?`,
+      {
+        modal: true,
+        detail:
+          'The file goes back to how it was at your last save. Your edits are kept as a backup: ' +
+          'Undo (Time Machine) → "Bring back thrown-away edits" restores them.',
+      },
+      'Throw Away Edits'
+    );
+    if (go !== 'Throw Away Edits') {
+      return;
+    }
+    const target = await new GitService(root).toRepoRelative(relPath);
+    try {
+      const summary = await new TimeMachineService(root).executeCheckpoint({
+        id: `discard:${target}`,
+        kind: 'discard-file-edits',
+        title: '',
+        subtitle: '',
+        detail: '',
+        target,
+        isSafeNonDestructive: true,
+      });
+      void vscode.window.showInformationMessage(summary, 'Undo').then(async (c) => {
+        if (c === 'Undo') {
+          await runExclusive('undoLastAction', handleUndoLastAction);
+        }
+      });
+    } catch (err) {
+      vscode.window.showErrorMessage(`Could not throw away the edits: ${errorText(err)}`);
+    }
+    await refreshState();
+  }
+
+  /** Asks for the submission due date and stores it in the workspace settings. */
+  async function handleSetDeadline(): Promise<void> {
+    const config = vscode.workspace.getConfiguration('groupgit');
+    const current = config.get<string>('submissionDeadline', '');
+    const value = await vscode.window.showInputBox({
+      title: 'GroupGit: Submission Deadline',
+      prompt: 'When is your project due? YYYY-MM-DD (end of that day) or YYYY-MM-DD HH:MM. Leave empty to remove it.',
+      placeHolder: 'e.g., 2027-01-15 or 2027-01-15 17:00',
+      value: current,
+      ignoreFocusOut: true,
+      validateInput: (v) =>
+        !v.trim() || parseDeadline(v) ? null : 'Use YYYY-MM-DD or YYYY-MM-DD HH:MM, for example 2027-01-15 17:00.',
+    });
+    if (value === undefined) {
+      return;
+    }
+    const target = vscode.workspace.workspaceFolders?.length
+      ? vscode.ConfigurationTarget.Workspace
+      : vscode.ConfigurationTarget.Global;
+    await config.update('submissionDeadline', value.trim() || undefined, target);
+    const info = describeDeadline(value.trim());
+    vscode.window.showInformationMessage(
+      info ? `Submission deadline set: ${info.dueText} (${info.label.toLowerCase()}).` : 'Submission deadline removed.'
+    );
+    await refreshState();
+  }
+
   /** Returns true only when a commit was actually created. */
   async function handleSaveMyWork(): Promise<boolean> {
     const root = getWorkspaceRoot();
@@ -1390,7 +1480,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('groupgit.openRemote', handleOpenRemote),
     vscode.commands.registerCommand('groupgit.switchBranch', exclusive('switchBranch', handleSwitchBranch)),
     vscode.commands.registerCommand('groupgit.cleanupMergedBranch', exclusive('cleanupMergedBranch', handleCleanupMergedBranch)),
-    vscode.commands.registerCommand('groupgit.openWalkthrough', openWalkthrough)
+    vscode.commands.registerCommand('groupgit.openWalkthrough', openWalkthrough),
+    vscode.commands.registerCommand('groupgit.setDeadline', handleSetDeadline)
   );
 
   // ---------- Team update alerts (background fetch) ----------
@@ -1467,6 +1558,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       if (e.affectsConfiguration('groupgit.autoFetchMinutes')) {
         startAutoFetch();
+      }
+      if (e.affectsConfiguration('groupgit.submissionDeadline')) {
+        scheduleRefresh();
       }
       if (e.affectsConfiguration('groupgit') && lastState) {
         updateStatusBar(lastState);

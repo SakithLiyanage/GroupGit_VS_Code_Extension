@@ -15,6 +15,12 @@
 - **Getting Started walkthrough** (six steps) and a link to it from the sidebar guide.
 - **Time Machine: throw away unsaved edits** to one file (back to the last save), with a backup that
   **Bring back thrown-away edits** restores.
+- **Teammate heads-up**: warns when a file you are changing was also changed on a teammate's pushed
+  branch (who, which file, which branch), before it turns into a merge conflict.
+- **Who's working on what** in Team Health: active branches on GitHub with author and last update.
+- **Quick file buttons** in Unsaved Changes: open the file, or throw away its edits (backed up, undoable).
+- **Submission countdown**: `groupgit.submissionDeadline` setting and **Set Submission Deadline**
+  command; the sidebar shows "Due in N days" and, in the last 3 days, a Prepare Submission reminder.
 - `groupgit.protectedBranches` setting.
 - While a merge conflict is open, the Get Latest, Save and Share tiles pause and say why; Undo stays available.
 - CI runs on Windows, macOS and Linux.

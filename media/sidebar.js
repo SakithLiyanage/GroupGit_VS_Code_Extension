@@ -34,6 +34,7 @@
     installCommitGuard: 'Installing the Commit Guard\u2026',
     switchBranch: 'Switching branches\u2026',
     cleanupMergedBranch: 'Tidying up after your merge\u2026',
+    discardFile: 'Throwing away those edits (a backup is kept)\u2026',
   };
 
   // ---------- Icons (24px stroke icons, currentColor) ----------
@@ -70,6 +71,9 @@
     gitInit: '<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>',
     scm: '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 8v8"/><path d="M18 11c0 4-6 3-10 6"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4M16 3v4"/>',
+    trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>',
+    fileOpen: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M12 11v6"/>',
   };
 
   function icon(name, cls) {
@@ -228,6 +232,9 @@
     } else {
       branch = chip('warn', 'Not a Git repository');
     }
+    if (s.deadline) {
+      branch += '<button class="chip ' + s.deadline.tone + '" data-action="setDeadline" title="' + esc('Submission due ' + s.deadline.dueText + '. Click to change.') + '">' + icon('calendar', 'icon-sm') + '<span class="txt">' + esc(s.deadline.label) + '</span></button>';
+    }
     return '<div class="header">' +
       '<div class="header-main"><div class="project" title="' + esc(g.workspaceName) + '">' + esc(g.workspaceName || 'Workspace') + '</div>' +
       '<div class="branch-row">' + branch + '</div></div>' +
@@ -305,6 +312,22 @@
     } else if (g.isGitRepo && g.isOnProtectedBranch && g.uncommittedCount + g.ahead > 0) {
       out += '<div class="banner info">' + icon('branch') + '<div class="banner-body">You are working on <strong>' + esc(g.currentBranch) + '</strong>. "Share with Team" creates a personal feature branch automatically, so main stays safe.</div></div>';
     }
+    const overlaps = s.overlaps || [];
+    if (g.isGitRepo && g.conflictedFiles.length === 0 && overlaps.length > 0) {
+      const names = (files) => files.slice(0, 2).map((f) => '<code>' + esc(splitPath(f).name) + '</code>').join(', ') + (files.length > 2 ? ' and ' + (files.length - 2) + ' more' : '');
+      out += '<div class="banner overlap-banner">' + icon('users') + '<div class="banner-body"><strong>Heads-up: a teammate changed files you are editing</strong>' +
+        '<ul class="overlap-list">' + overlaps.slice(0, 3).map((o) =>
+          '<li><strong>' + esc(o.author) + '</strong> changed ' + names(o.files) + ' on <button class="branch-link" data-copy="' + esc(o.branch) + '" title="Copy branch name">' + esc(o.branch) + '</button> <span class="muted">\u00b7 ' + esc(o.relativeDate) + '</span></li>'
+        ).join('') + (overlaps.length > 3 ? '<li class="muted">\u2026and ' + (overlaps.length - 3) + ' more branch(es)</li>' : '') + '</ul>' +
+        '<div class="small muted">Talk to them before you both change the same lines. Once their work is on main, Get Latest brings it in.</div>' +
+        (g.behind > 0 ? '<div class="banner-actions"><button class="btn sm' + running('getLatestUpdates') + '" data-action="getLatestUpdates" ' + dis() + '>' + icon('download', 'icon-sm') + 'Get Latest Now</button></div>' : '') +
+        '</div></div>';
+    }
+    if (s.deadline && s.deadline.tone !== 'info') {
+      out += '<div class="banner ' + (s.deadline.tone === 'danger' ? 'danger' : '') + '">' + icon('calendar') + '<div class="banner-body"><strong>Submission ' + esc(s.deadline.label.charAt(0).toLowerCase() + s.deadline.label.slice(1)) + '</strong> <span class="muted">(' + esc(s.deadline.dueText) + ')</span>' +
+        '<div class="small muted">' + (s.deadline.overdue ? 'If you still need to hand in, check the project and build a clean .zip now.' : 'Check for secrets and leftover files, then build a clean .zip and tag the final version.') + '</div>' +
+        '<div class="banner-actions"><button class="btn sm' + running('submissionDrop') + '" data-action="submissionDrop" ' + dis() + '>' + icon('archive', 'icon-sm') + 'Prepare Submission</button></div></div></div>';
+    }
     if (g.isGitRepo && !g.hasRemote) {
       out += '<div class="banner info">' + icon('globe') + '<div class="banner-body">No GitHub remote connected yet. You can still save locally. Run the Setup Wizard to connect one.</div></div>';
     }
@@ -355,17 +378,33 @@
       body = '<div class="empty ok">' + icon('checkCircle') + 'No unsaved changes. Everything is committed.</div>';
     } else {
       const shown = files.slice(0, 30);
+      // Who else changed each file (from the teammate overlap check).
+      const touchedBy = {};
+      (s.overlaps || []).forEach((o) => o.files.forEach((f) => {
+        (touchedBy[f] = touchedBy[f] || []).push(o.author + ' on ' + o.branch);
+      }));
       body = '<div class="list">' + shown.map((f) => {
         const p = splitPath(f.path);
         const attrs = f.kind === 'conflicted'
           ? 'data-resolve="' + esc(f.path) + '" ' + dis()
           : 'data-diff="' + esc(f.path) + '" data-kind="' + f.kind + '"';
         const hint = f.kind === 'untracked' || f.kind === 'added' ? 'click to open' : f.kind === 'deleted' ? 'click to see what was removed' : 'click to see what changed';
-        return '<button class="row" ' + attrs + ' title="' + esc(KIND_LABEL[f.kind] + ': ' + f.path + ' (' + hint + ')') + '">' +
+        const others = touchedBy[f.path];
+        const overlap = others ? '<span class="overlap" title="' + esc('Also changed by ' + others.join(', ')) + '">' + icon('users', 'icon-sm') + '</span>' : '';
+        // Hover actions: open the file itself, and throw away its edits (modified files only).
+        let actions = '';
+        if (f.kind !== 'deleted' && f.kind !== 'conflicted') {
+          actions += '<button class="mini-btn" data-open="' + esc(f.path) + '" data-line="1" title="Open file" aria-label="' + esc('Open ' + p.name) + '">' + icon('fileOpen') + '</button>';
+        }
+        if (f.kind === 'modified') {
+          actions += '<button class="mini-btn danger" data-discard="' + esc(f.path) + '" ' + dis() + ' title="Throw away edits (a backup is kept)" aria-label="' + esc('Throw away edits to ' + p.name) + '">' + icon('trash') + '</button>';
+        }
+        return '<div class="row-wrap' + (actions ? ' has-actions' : '') + '"><button class="row" ' + attrs + ' title="' + esc(KIND_LABEL[f.kind] + ': ' + f.path + ' (' + hint + ')') + '">' +
           '<span class="kind ' + f.kind + '">' + KIND_LETTER[f.kind] + '</span>' +
-          '<span class="grow ellipsis"><span class="name">' + esc(p.name) + '</span>' + (p.dir ? '<span class="dir">' + esc(p.dir) + '</span>' : '') + '</span></button>';
+          '<span class="grow ellipsis"><span class="name">' + esc(p.name) + '</span>' + (p.dir ? '<span class="dir">' + esc(p.dir) + '</span>' : '') + '</span>' + overlap + '</button>' +
+          (actions ? '<span class="row-actions">' + actions + '</span>' : '') + '</div>';
       }).join('') + '</div>';
-      body = '<div class="small muted hint">' + icon('edit', 'icon-sm') + 'Click a file to see what changed since your last save.</div>' + body;
+      body = '<div class="small muted hint">' + icon('edit', 'icon-sm') + 'Click a file to see what changed. Hover it to open it or throw away its edits.</div>' + body;
       if (g.uncommittedCount > shown.length) {
         body += '<button class="more" data-action="openScm">+' + (g.uncommittedCount - shown.length) + ' more in Source Control</button>';
       }
@@ -448,6 +487,19 @@
     return section('activity', 'clock', 'Recent Activity', c.length ? chip('', String(c.length)) : '', body);
   }
 
+  function renderWorkingOn(s) {
+    const branches = (s.teamBranches || []).slice(0, 6);
+    if (branches.length === 0) return '';
+    return '<div class="sub-head">' + icon('branch', 'icon-sm') + 'Working on now</div><div class="list">' +
+      branches.map((b) =>
+        '<button class="row team-branch" data-copy="' + esc(b.branch) + '" title="' + esc('Copy branch name: ' + b.branch) + '">' +
+          '<span class="avatar" aria-hidden="true">' + esc((b.author || '?').trim().charAt(0).toUpperCase()) + '</span>' +
+          '<span class="grow ellipsis"><span class="name">' + esc(b.author || 'Unknown') + '</span><span class="dir">' + esc(b.branch) + '</span></span>' +
+          (b.isYours ? chip('', 'yours') : '<span class="when">' + esc(b.relativeDate.replace(/ ago$/, '')) + '</span>') +
+        '</button>'
+      ).join('') + '</div>';
+  }
+
   function renderTeam(s) {
     const c = s.contributions;
     if (!s.git.isGitRepo) return '';
@@ -470,6 +522,7 @@
           '<div class="small muted">Merge them or delete them so work is not forgotten.</div></div></div>';
       }
     }
+    body = renderWorkingOn(s) + (s.teamBranches && s.teamBranches.length ? '<div class="sub-head">' + icon('users', 'icon-sm') + 'Contributions</div>' : '') + body;
     return section('team', 'users', 'Team Health', chip('', plural(c ? c.totalCommits : 0, 'commit')), body);
   }
 
@@ -499,7 +552,7 @@
     return section('guide', 'book', 'New to Git? Quick guide', chip('', '1 min'), body);
   }
 
-  function renderTools() {
+  function renderTools(s) {
     const row = (action, ic, title, sub) =>
       '<button class="row tool' + running(action) + '" data-action="' + action + '" ' + dis() + '><span class="tool-icon">' + icon(ic) + '</span><span class="grow"><span class="tool-title">' + title + '</span><span class="tool-sub">' + sub + '</span></span></button>';
     const body = '<div class="list">' +
@@ -508,6 +561,7 @@
       row('migrateProject', 'move', 'Migrate Local Folder', 'Organize a messy folder into your blueprint') +
       row('generateDocs', 'book', 'README &amp; Viva Cheat Sheet', 'Generate README.md or your personal VIVA_PREP.md') +
       row('submissionDrop', 'archive', 'Prepare Submission', 'Pre-flight audit, clean .zip and a v1.0 tag') +
+      row('setDeadline', 'calendar', 'Submission Deadline', s.deadline ? esc(s.deadline.label + ' \u00b7 ' + s.deadline.dueText) : 'Set a due date to get a countdown and reminder') +
       (ui.hideGuide
         ? '<button class="row tool" data-ui="showGuide"><span class="tool-icon">' + icon('book') + '</span><span class="grow"><span class="tool-title">Beginner Guide</span><span class="tool-sub">Show the 1-minute Git guide again</span></span></button>'
         : '') +
@@ -544,7 +598,7 @@
       renderActivity(s) +
       renderTeam(s) +
       renderGuide(s) +
-      renderTools() +
+      renderTools(s) +
       '<div class="footer"><span>' + icon('clock', 'icon-sm') + 'Updated ' + esc(s.lastUpdated) + '</span>' +
       (ui.hideGuide ? '<span class="sep">·</span><button class="more inline" data-ui="showGuide">Help</button>' : '') + '</div>';
 
@@ -590,7 +644,7 @@
     const summary = event.target.closest('details.section > summary');
     if (summary && !summary.parentElement.open) summary.parentElement.classList.add('opening');
 
-    const target = event.target.closest('[data-action], [data-open], [data-diff], [data-fix-env], [data-resolve], [data-jump], [data-copy], [data-ui]');
+    const target = event.target.closest('[data-action], [data-open], [data-diff], [data-discard], [data-fix-env], [data-resolve], [data-jump], [data-copy], [data-ui]');
     if (!target || target.disabled) return;
 
     const uiAction = target.getAttribute('data-ui');
@@ -612,6 +666,11 @@
     const diffPath = target.getAttribute('data-diff');
     if (diffPath) {
       send('openDiff', { filePath: diffPath, kind: target.getAttribute('data-kind') || undefined });
+      return;
+    }
+    const discardPath = target.getAttribute('data-discard');
+    if (discardPath) {
+      send('discardFile', { filePath: discardPath });
       return;
     }
     const openPath = target.getAttribute('data-open');

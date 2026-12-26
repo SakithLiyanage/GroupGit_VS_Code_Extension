@@ -1,6 +1,6 @@
 import * as path from 'path';
 import simpleGit, { SimpleGit, StatusResult } from 'simple-git';
-import { ChangedFile, ChangeKind, GitRepoStatus, MergedBranchInfo, RecentCommit } from '../types';
+import { ChangedFile, ChangeKind, GitRepoStatus, MergedBranchInfo, RecentCommit, TeamBranch, TeammateOverlap } from '../types';
 import { buildPullRequestUrl, toWebUrl } from './remoteLinks';
 
 export const DEFAULT_PROTECTED_BRANCHES = ['main', 'master', 'production', 'release'];
@@ -11,6 +11,10 @@ export function setProtectedBranches(names: readonly string[] | undefined): void
   const clean = (names ?? []).map((n) => String(n).trim().toLowerCase()).filter(Boolean);
   protectedBranches = new Set(clean.length > 0 ? clean : DEFAULT_PROTECTED_BRANCHES);
 }
+/** Remote branches older than this are not "being worked on" any more. */
+const ACTIVE_BRANCH_DAYS = 30;
+/** At most this many remote branches are listed and checked for overlapping edits. */
+const MAX_TEAM_BRANCHES = 15;
 /** The sidebar lists at most this many changed files (the count stays exact). */
 const MAX_CHANGED_FILES_LISTED = 200;
 
@@ -896,6 +900,100 @@ export class GitService {
       }
     }
     return { current: local.current, local: local.all, remoteOnly, remoteName };
+  }
+
+  /**
+   * Branches on the remote with a commit in the last 30 days, newest first: who is working on
+   * what. Uses only already-fetched data (no network).
+   */
+  public async getTeamBranches(status: GitRepoStatus): Promise<TeamBranch[]> {
+    const remote = status.remoteName;
+    if (!status.isGitRepo || !remote) {
+      return [];
+    }
+    try {
+      const raw = await this.git.raw([
+        'for-each-ref',
+        '--sort=-committerdate',
+        '--format=%(refname:short)%09%(authorname)%09%(committerdate:relative)%09%(committerdate:unix)',
+        `refs/remotes/${remote}`,
+      ]);
+      const cutoff = Date.now() / 1000 - ACTIVE_BRANCH_DAYS * 86400;
+      const out: TeamBranch[] = [];
+      for (const line of raw.split(/\r?\n/)) {
+        const [ref, author, relativeDate, unix] = line.split('\t');
+        if (!ref || ref === remote || ref === `${remote}/HEAD` || !ref.startsWith(`${remote}/`)) {
+          continue;
+        }
+        const timestamp = Number(unix);
+        if (!Number.isFinite(timestamp) || timestamp < cutoff) {
+          continue;
+        }
+        out.push({
+          branch: ref.slice(remote.length + 1),
+          author: author ?? '',
+          relativeDate: relativeDate ?? '',
+          timestamp,
+          isYours: ref === status.tracking,
+        });
+        if (out.length >= MAX_TEAM_BRANCHES) {
+          break;
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Files you are changing (unsaved edits plus saves not on any remote yet) that were also changed
+   * on a pushed branch since it split from yours. Catches "we are both editing login.html" before
+   * it turns into a merge conflict. Branches already merged into yours report nothing.
+   */
+  public async getTeammateOverlaps(status: GitRepoStatus, branches: TeamBranch[]): Promise<TeammateOverlap[]> {
+    if (!status.isGitRepo || status.isDetachedHead || !status.remoteName || branches.length === 0) {
+      return [];
+    }
+    const mine = new Set<string>();
+    try {
+      for (const f of (await this.git.status()).files) {
+        mine.add(f.path);
+        if (f.from) mine.add(f.from);
+      }
+    } catch {
+      return [];
+    }
+    try {
+      const raw = await this.git.raw(['log', 'HEAD', '--not', '--remotes', '--name-only', '--format=']);
+      raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((f) => mine.add(f));
+    } catch {
+      // No commits yet
+    }
+    if (mine.size === 0) {
+      return [];
+    }
+    const overlaps: TeammateOverlap[] = [];
+    for (const b of branches) {
+      let raw: string;
+      try {
+        // Three dots: only what changed on THAT branch since it split from HEAD.
+        raw = await this.git.raw(['diff', '--name-only', '--no-renames', `HEAD...${status.remoteName}/${b.branch}`]);
+      } catch {
+        continue;
+      }
+      const shared = raw.split(/\r?\n/).map((l) => l.trim()).filter((f) => f && mine.has(f));
+      if (shared.length > 0) {
+        overlaps.push({ branch: b.branch, author: b.author, relativeDate: b.relativeDate, files: await this.toWorkspaceRelative(shared) });
+      }
+    }
+    return overlaps;
+  }
+
+  /** Folder-relative path (as shown in the sidebar) to the path from the repository root. */
+  public async toRepoRelative(relPath: string): Promise<string> {
+    const [spec] = await this.toTopPathspecs([relPath]);
+    return spec.slice(':(top)'.length);
   }
 
   /** Switches branch. Remote-only branches get a local copy that tracks the remote. */

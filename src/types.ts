@@ -141,7 +141,44 @@ export interface SidebarState {
   pullRequestUrl?: string;
   /** Set when the current branch was merged/deleted on the remote and can be tidied up */
   cleanup?: MergedBranchInfo;
+  /** Recently active branches on the remote: who is working on what */
+  teamBranches: TeamBranch[];
+  /** Files you are changing that a teammate also changed on a pushed branch */
+  overlaps: TeammateOverlap[];
+  /** Submission deadline countdown (the `groupgit.submissionDeadline` setting) */
+  deadline?: DeadlineInfo;
   lastUpdated: string;
+}
+
+/** A branch on the remote with its latest commit's author and age. */
+export interface TeamBranch {
+  branch: string;
+  author: string;
+  relativeDate: string;
+  /** Unix seconds of the latest commit */
+  timestamp: number;
+  /** True for the branch the current branch tracks */
+  isYours: boolean;
+}
+
+/** A teammate's pushed branch that changed some of the files you are working on. */
+export interface TeammateOverlap {
+  branch: string;
+  author: string;
+  relativeDate: string;
+  /** Folder-relative paths changed on both sides */
+  files: string[];
+}
+
+export interface DeadlineInfo {
+  /** The setting value, e.g. "2027-01-15" or "2027-01-15 17:00" */
+  value: string;
+  /** "Due in 5 days", "Due in 3 hours", "Overdue by 2 days" */
+  label: string;
+  /** "Fri, 15 Jan, 17:00" */
+  dueText: string;
+  tone: 'info' | 'warn' | 'danger';
+  overdue: boolean;
 }
 
 /** A feature branch whose remote copy is gone (usually: its Pull Request was merged). */

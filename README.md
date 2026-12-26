@@ -18,6 +18,8 @@ Group projects usually go wrong in the same few ways:
 | A pull fails with "divergent branches" | **Get Latest Updates** merges safely, even when you and a teammate both committed. |
 | Merge conflict markers look like gibberish | The **Conflict Resolver** shows both versions side by side, with one-click choices. |
 | "I committed the wrong thing, help!" | The **Time Machine** offers only the undo options that are safe right now, including throwing away a file's unsaved edits (with a backup). |
+| Two people rewrite the same file and only find out at merge time | A **heads-up** appears as soon as a teammate pushes changes to a file you are editing. |
+| The deadline sneaks up on the team | A **submission countdown** in the sidebar, with a reminder to run Prepare Submission in the last 3 days. |
 | The submission zip contains `node_modules` and secrets | The **Submission Drop** checks the project first, then builds a clean `.zip`. |
 | "What did *you* actually build?" in the viva | The **Viva Cheat Sheet** lists every file and commit you wrote. |
 
@@ -47,9 +49,11 @@ Group projects usually go wrong in the same few ways:
 - **Next step card**: tells you, in plain English, the single most useful thing to do now (resolve a conflict, fix a secret, get updates, save, share or open a pull request), with a button that does it. Underneath, a small **Get latest → Save → Share** track shows where you are in the everyday loop.
 - **Beginner guide**: a 1-minute "New to Git?" section explains the three buttons and the words *commit*, *branch*, *pull request* and *conflict*. Click **Got it** to hide it; **Help** in the footer brings it back.
 - **Clear feedback**: while something runs, a progress bar and a plain message ("Uploading your work to GitHub…") show what is happening. Motion respects your OS reduced-motion setting.
-- **Unsaved changes**: every changed file with a coloured M/A/D/U letter. Click one to see what changed since your last save.
+- **Unsaved changes**: every changed file with a coloured M/A/D/U letter. Click one to see what changed since your last save. Hover a file for quick buttons: **open** it, or **throw away** its edits (a backup is kept; Undo brings them back).
+- **Teammate heads-up**: when a file you are changing (unsaved, or saved but not shared yet) was also changed on a teammate's pushed branch, a banner names who, which file and which branch, and the file gets a small people icon. Talk before you both edit the same lines, and a conflict never happens.
+- **Submission countdown**: set the due date (**Set Submission Deadline**, or the calendar row under Tools) and a chip shows "Due in 5 days". In the last 3 days it turns amber, then red, and offers **Prepare Submission**.
 - **Conflicts come first**: while a merge conflict is open, Get Latest, Save and Share pause (hover them to see why) and the Next step card opens the Conflict Resolver. Undo stays available.
-- **Recent activity** and **Team Health**: the latest commits, plus each member's share of commits as a bar.
+- **Recent activity** and **Team Health**: the latest commits, **who is working on what** (each active branch on GitHub with its author and last update; click to copy the name), and each member's share of commits as a bar.
 - **One action at a time**: while an action runs, its button shows a spinner and the others are disabled, so a double-click can never create two commits or two pushes.
 - **Status bar**: branch, ↓behind / ↑ahead, unsaved count and alerts are always visible. It turns red for conflicts or secrets. Click it to open the sidebar; hide it with the `groupgit.showStatusBar` setting.
 - **Links**: **Open Pull Request** and **Open on Web** work for GitHub, GitLab, Bitbucket and Azure DevOps remotes. Credentials in the remote URL are never shown.
@@ -149,7 +153,7 @@ Creates the folder layout, `.gitignore`, `README.md` and `.groupgit/structure.js
 
 ### Team Health Dashboard
 
-Shows commits per member, the folders each person mainly works in, and reminders about branches with no activity for more than 7 days.
+Shows who is working on what right now (branches on the remote with a commit in the last 30 days), commits per member, the folders each person mainly works in, and reminders about branches with no activity for more than 7 days.
 
 ---
 
@@ -178,6 +182,7 @@ All commands are in the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`). Type *
 | `GroupGit: Switch or Create Branch` | Switch to your or a teammate's branch, or start a new `feature/...` branch |
 | `GroupGit: Tidy Up After Merge` | Back to `main`, download the merged work, delete the finished branch |
 | `GroupGit: Open Getting Started Guide` | Opens the step-by-step walkthrough |
+| `GroupGit: Set Submission Deadline` | Sets (or clears) the due date for the sidebar countdown |
 
 ### Settings
 
@@ -186,6 +191,7 @@ All commands are in the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`). Type *
 | `groupgit.showStatusBar` | `true` | Show branch, sync and safety status in the status bar |
 | `groupgit.autoFetchMinutes` | `5` | How often to check GitHub for teammates' new commits and notify you (`0` = off) |
 | `groupgit.protectedBranches` | `["main", "master", "production", "release"]` | Branches nobody commits to directly; **Share** moves work to a feature branch first |
+| `groupgit.submissionDeadline` | `""` | Due date, `YYYY-MM-DD` (end of that day) or `YYYY-MM-DD HH:MM`. Set it in Workspace settings so the whole team sees the same date |
 
 ---
 
@@ -206,6 +212,7 @@ GroupGit runs entirely on your computer. It sends no data anywhere, collects no 
 - Blueprint presets and secret patterns are built in (not configurable yet).
 - Pull Request status (open, approved, merged) is not shown in the sidebar yet; GroupGit detects a merge when the branch is deleted on GitHub.
 - When **Save My Work** saves only some files, anything you had already staged yourself (outside GroupGit) stays staged but is not part of that save.
+- The teammate heads-up uses what GroupGit last downloaded from GitHub (every few minutes, or when you click Refresh), and only checks the 15 most recently updated branches.
 - When you open a subfolder of a repository, **Save My Work** still saves changes in the whole repository (shown as `../...` in the changes list), and the folder blueprint applies only to the opened folder.
 
 ---
@@ -227,6 +234,7 @@ Press **F5** in VS Code to launch an **Extension Development Host** with GroupGi
 src/
   extension.ts            command registration and sidebar message handling
   types.ts                shared types
+  deadline.ts             submission deadline parsing and countdown text
   ui/sidebarProvider.ts   sidebar webview host (loads media/sidebar.js + sidebar.css)
   git/gitService.ts       pull / commit / share logic
   git/remoteLinks.ts      remote URL -> web / pull request links (credentials stripped)

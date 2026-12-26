@@ -31,6 +31,8 @@ export type SidebarMessage =
   | { type: 'switchBranch' }
   | { type: 'cleanupMergedBranch' }
   | { type: 'openWalkthrough' }
+  | { type: 'discardFile'; filePath: string }
+  | { type: 'setDeadline' }
   | { type: 'copyText'; text: string };
 
 export class GroupGitSidebarProvider implements vscode.WebviewViewProvider {

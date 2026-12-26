@@ -749,3 +749,85 @@ details.section:hover { border-color: color-mix(in srgb, var(--gg-fg) 18%, var(-
 .footer > span:first-child { display: inline-flex; align-items: center; gap: 5px; }
 .hint { display: flex; align-items: center; gap: 5px; margin: 0 0 4px; }
 .header .icon-btn + .icon-btn { margin-left: -4px; }
+
+/* ---------- Changed-file hover actions ---------- */
+.row-wrap { position: relative; }
+.row-wrap.has-actions:hover .row,
+.row-wrap.has-actions:focus-within .row { background: var(--gg-hover); padding-right: 56px; }
+.row-actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.row-wrap:hover .row-actions,
+.row-wrap:focus-within .row-actions { opacity: 1; pointer-events: auto; }
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-muted);
+  cursor: pointer;
+}
+.mini-btn .icon { width: 14px; height: 14px; }
+.mini-btn:hover:not(:disabled) { color: var(--gg-fg); background: color-mix(in srgb, var(--gg-fg) 12%, transparent); }
+.mini-btn.danger:hover:not(:disabled) { color: var(--gg-danger); background: color-mix(in srgb, var(--gg-danger) 14%, transparent); }
+.mini-btn:disabled { opacity: 0.4; cursor: default; }
+.overlap { display: inline-flex; color: var(--gg-warn); flex: 0 0 auto; }
+
+/* ---------- Teammate overlap heads-up ---------- */
+.overlap-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.overlap-list li { line-height: 1.45; overflow-wrap: anywhere; }
+.overlap-list code { font-family: var(--gg-mono); font-size: 11px; }
+.branch-link {
+  border: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  font: inherit;
+  font-family: var(--gg-mono);
+  font-size: 11px;
+  color: var(--gg-link);
+  background: color-mix(in srgb, var(--gg-link) 10%, transparent);
+  cursor: pointer;
+}
+.branch-link:hover { text-decoration: underline; }
+
+/* ---------- Team: working on now ---------- */
+.sub-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--gg-muted);
+}
+.list + .sub-head { margin-top: 10px; }
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gg-accent-fg);
+  background: color-mix(in srgb, var(--gg-accent) 75%, transparent);
+}
+.team-branch .when { color: var(--gg-muted); font-size: 11px; white-space: nowrap; }
+.team-branch .dir { font-family: var(--gg-mono); font-size: 10.5px; }
