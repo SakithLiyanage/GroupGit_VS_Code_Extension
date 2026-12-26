@@ -143,15 +143,17 @@ async function main() {
   write(zp, '.env', 'A=1');
   const zipOut = path.join(base, 'out.zip');
   const n = await createCleanSubmissionZip(zp, zipOut);
+  // Use Windows' own bsdtar: under Git Bash, GNU tar comes first on PATH and reads "C:" as a host.
+  const winTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
   const listing = (
     process.platform === 'win32'
-      ? execFileSync('tar', ['-tf', zipOut], { encoding: 'utf8' })
+      ? execFileSync(winTar, ['-tf', zipOut], { encoding: 'utf8' })
       : execFileSync('unzip', ['-Z1', zipOut], { encoding: 'utf8' })
   ).split(/\r?\n/).filter(Boolean).sort();
   check('zip honors .gitignore and skips .env', JSON.stringify(listing) === JSON.stringify(['.gitignore', 'app.py']), JSON.stringify(listing) + ' n=' + n);
   const ex = path.join(base, 'unz'); fs.mkdirSync(ex);
   if (process.platform === 'win32') {
-    execFileSync('tar', ['-xf', zipOut, '-C', ex]);
+    execFileSync(winTar, ['-xf', zipOut, '-C', ex]);
   } else {
     execFileSync('unzip', ['-q', zipOut, '-d', ex]);
   }

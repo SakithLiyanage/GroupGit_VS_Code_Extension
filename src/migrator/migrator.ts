@@ -339,6 +339,17 @@ export async function runProjectMigrator(
       }
       if (msg.type === 'execute') {
         const mode = msg.mode === 'move' ? 'move' : 'copy';
+        if (mode === 'move') {
+          const confirm = await vscode.window.showWarningMessage(
+            `Move ${plan.length} file(s) out of "${path.basename(sourceFolder)}"?`,
+            { modal: true, detail: 'The original files will be removed from the source folder. Copy is safer if you are unsure.' },
+            'Move Files'
+          );
+          if (confirm !== 'Move Files') {
+            void panel.webview.postMessage({ type: 'reset' });
+            return;
+          }
+        }
         try {
           const count = await applyMigrationPlan(plan, mode);
           vscode.window.showInformationMessage(
@@ -349,6 +360,7 @@ export async function runProjectMigrator(
             await onComplete();
           }
         } catch (err) {
+          void panel.webview.postMessage({ type: 'reset' });
           vscode.window.showErrorMessage(
             `Migration failed: ${err instanceof Error ? err.message : String(err)}`
           );
@@ -366,7 +378,7 @@ function esc(val: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function buildMigratorHtml(
+export function buildMigratorHtml(
   webview: vscode.Webview,
   sourceFolder: string,
   plan: MigrationPlanItem[]
@@ -399,69 +411,100 @@ function buildMigratorHtml(
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
   <title>Local Project Migrator Preview</title>
   <style>
+    :root {
+      --border: var(--vscode-widget-border, var(--vscode-panel-border, rgba(127,127,127,0.3)));
+      --muted: var(--vscode-descriptionForeground);
+      --warn: var(--vscode-charts-yellow, #d7ba7d);
+      --surface: var(--vscode-editorWidget-background, rgba(127,127,127,0.06));
+    }
+    * { box-sizing: border-box; }
     body {
       font-family: var(--vscode-font-family);
       color: var(--vscode-foreground);
       background: var(--vscode-editor-background);
-      padding: 18px 22px;
-      max-width: 1100px;
+      padding: 22px 26px;
+      max-width: 1180px;
       margin: 0 auto;
     }
-    h1 { font-size: 18px; margin: 0 0 6px 0; }
-    .sub { color: var(--vscode-descriptionForeground); margin-bottom: 14px; font-size: 13px; }
-    .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+    h1 { font-size: 19px; font-weight: 600; margin: 0 0 6px 0; }
+    .sub { color: var(--muted); margin-bottom: 14px; font-size: 13px; line-height: 1.5; }
+    .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .stat { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 120px; }
+    .stat b { display: block; font-size: 18px; }
+    .stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+    .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
     button {
       padding: 8px 14px;
-      border-radius: 4px;
-      border: none;
+      border-radius: 6px;
+      border: 1px solid transparent;
       cursor: pointer;
       font-weight: 600;
       font-family: inherit;
       font-size: 12px;
     }
+    button:disabled { opacity: .5; cursor: default; }
     .btn-primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-    .btn-primary:hover { background: var(--vscode-button-hoverBackground); }
+    .btn-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
     .btn-secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+    .btn-secondary:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+    .table-wrap { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td {
       text-align: left;
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--vscode-panel-border, rgba(127,127,127,0.25));
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
       vertical-align: top;
     }
-    th { font-size: 11px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--vscode-list-hoverBackground); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: .3px; color: var(--muted); background: var(--surface); position: sticky; top: 0; }
     code { font-family: var(--vscode-editor-font-family); word-break: break-all; }
-    .muted { color: var(--vscode-descriptionForeground); }
+    .muted { color: var(--muted); }
     .pill-warn {
       display: inline-block;
       margin-left: 6px;
-      padding: 1px 6px;
-      border-radius: 8px;
+      padding: 1px 7px;
+      border-radius: 999px;
       font-size: 10px;
-      background: rgba(204,167,0,0.2);
-      color: var(--vscode-editorWarning-foreground, #cca700);
+      font-weight: 600;
+      color: var(--warn);
+      background: color-mix(in srgb, var(--warn) 15%, transparent);
     }
+    button { transition: background .15s ease, transform .08s ease; }
+    button:active:not(:disabled) { transform: scale(.97); }
+    .stat { animation: rise .35s cubic-bezier(.2,.8,.2,1) both; }
+    .stat:nth-child(2) { animation-delay: .05s; }
+    .stat:nth-child(3) { animation-delay: .1s; }
+    .table-wrap { animation: rise .4s cubic-bezier(.2,.8,.2,1) .1s both; }
+    tbody tr { transition: background .12s ease; }
+    @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-  <h1>One-Click Local Project Migrator (Dry-Run Preview)</h1>
+  <h1>Migration preview</h1>
   <div class="sub">
-    Source: <code>${esc(sourceFolder)}</code> &bull;
-    <strong>${plan.length}</strong> file(s) mapped &bull;
-    <strong>${collisions}</strong> collision(s) auto-renamed safely. Subfolders are kept; .env secrets, hidden config files and files already in place are skipped automatically.
+    Nothing has changed yet. Review where each file from <code>${esc(sourceFolder)}</code> will go, then choose Copy or Move.
+    Subfolders are kept; .env secrets, hidden config files and files already in place are skipped automatically.
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>${plan.length}</b><span>files mapped</span></div>
+    <div class="stat"><b>${collisions}</b><span>renamed to avoid overwrite</span></div>
   </div>
 
   <div class="toolbar">
-    <button class="btn-primary" id="copyBtn">Copy Files into Blueprint (Recommended)</button>
-    <button class="btn-secondary" id="moveBtn">Move Files into Blueprint</button>
+    <button class="btn-primary" id="copyBtn">Copy into Blueprint (recommended)</button>
+    <button class="btn-secondary" id="moveBtn">Move into Blueprint</button>
     <button class="btn-secondary" id="cancelBtn">Cancel</button>
   </div>
 
+  <div class="table-wrap">
   <table>
     <thead>
       <tr>
-        <th>Original File</th>
-        <th>Blueprint Destination</th>
+        <th>Original file</th>
+        <th>Goes to</th>
         <th>Why</th>
       </tr>
     </thead>
@@ -469,12 +512,24 @@ function buildMigratorHtml(
       ${rows}
     </tbody>
   </table>
+  </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
-    document.getElementById('copyBtn').addEventListener('click', () => vscode.postMessage({ type: 'execute', mode: 'copy' }));
-    document.getElementById('moveBtn').addEventListener('click', () => vscode.postMessage({ type: 'execute', mode: 'move' }));
+    const buttons = ['copyBtn', 'moveBtn', 'cancelBtn'].map((id) => document.getElementById(id));
+    function lock(label, btn) {
+      buttons.forEach((b) => (b.disabled = true));
+      btn.dataset.label = btn.textContent;
+      btn.textContent = label;
+    }
+    document.getElementById('copyBtn').addEventListener('click', (e) => { lock('Copying…', e.currentTarget); vscode.postMessage({ type: 'execute', mode: 'copy' }); });
+    document.getElementById('moveBtn').addEventListener('click', (e) => { lock('Moving…', e.currentTarget); vscode.postMessage({ type: 'execute', mode: 'move' }); });
     document.getElementById('cancelBtn').addEventListener('click', () => vscode.postMessage({ type: 'cancel' }));
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.type === 'reset') {
+        buttons.forEach((b) => { b.disabled = false; if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; } });
+      }
+    });
   </script>
 </body>
 </html>`;

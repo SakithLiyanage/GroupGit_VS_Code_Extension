@@ -33,6 +33,8 @@ const EXCLUDED_ZIP_DIRS = new Set([
 
 const EXCLUDED_ZIP_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
+const SUBMISSION_TAG = 'v1.0-submission';
+
 /**
  * Pure Node.js CRC32 table for zero-dependency standard ZIP packaging.
  */
@@ -424,58 +426,59 @@ export async function runSubmissionDrop(
     return;
   }
 
-  const git = simpleGit({ baseDir: workspaceRoot });
-  const isRepo = await git.checkIsRepo();
-  let tagNote = '';
-
-  if (isRepo) {
-    const tagChoice = await vscode.window.showInformationMessage(
-      `Exported ${fileCount} clean files to "${path.basename(saveUri.fsPath)}". Also create Git tag "v1.0-submission"?`,
-      'Create Tag v1.0-submission',
-      'Skip Tag'
-    );
-
-    if (tagChoice === 'Create Tag v1.0-submission') {
-      try {
-        await git.addAnnotatedTag(
-          'v1.0-submission',
-          'Submission snapshot created by GroupGit'
-        );
-        tagNote = ' Created Git tag v1.0-submission (on this computer only).';
-
-        // A tag only exists locally until it is pushed; lecturers/teammates cannot see it.
-        const remotes = await git.getRemotes(false);
-        const remote = remotes.find((r) => r.name === 'origin')?.name ?? remotes[0]?.name;
-        if (remote) {
-          const pushChoice = await vscode.window.showInformationMessage(
-            `Tag v1.0-submission was created locally. Upload it to ${remote} so your team and lecturer can see it?`,
-            'Push Tag',
-            'Keep Local Only'
-          );
-          if (pushChoice === 'Push Tag') {
-            try {
-              await git.push(remote, 'refs/tags/v1.0-submission');
-              tagNote = ` Created and pushed Git tag v1.0-submission to ${remote}.`;
-            } catch (pushErr) {
-              vscode.window.showWarningMessage(
-                `Tag created locally, but pushing it failed: ${pushErr instanceof Error ? pushErr.message : String(pushErr)}`
-              );
-            }
-          }
-        }
-      } catch (err) {
-        vscode.window.showWarningMessage(
-          `ZIP exported, but could not create tag: ${err instanceof Error ? err.message : String(err)}`
-        );
-      }
-    }
-  }
-
-  vscode.window.showInformationMessage(
-    `Submission Drop ready (${fileCount} files packed, excluding .git/node_modules/secrets).${tagNote}`
-  );
-
   if (onComplete) {
     await onComplete();
   }
+
+  const git = simpleGit({ baseDir: workspaceRoot });
+  const isRepo = await git.checkIsRepo();
+  const remotes = isRepo ? await git.getRemotes(false) : [];
+  const remote = remotes.find((r) => r.name === 'origin')?.name ?? remotes[0]?.name;
+
+  const actions = ['Show ZIP'];
+  if (isRepo) {
+    actions.unshift(remote ? 'Create & Push Tag' : 'Create Tag', ...(remote ? ['Create Tag Locally'] : []));
+  }
+
+  // Not awaited: these follow-ups are optional and must not keep the sidebar busy.
+  void vscode.window
+    .showInformationMessage(
+      `Submission ready: ${fileCount} clean files packed into "${path.basename(saveUri.fsPath)}" (no .git, node_modules or secrets).` +
+        (isRepo ? ` Tag this snapshot as "${SUBMISSION_TAG}" so the team knows exactly what was submitted?` : ''),
+      ...actions
+    )
+    .then(async (choice) => {
+      if (choice === 'Show ZIP') {
+        await vscode.commands.executeCommand('revealFileInOS', saveUri);
+        return;
+      }
+      if (!choice) {
+        return;
+      }
+      try {
+        await git.addAnnotatedTag(SUBMISSION_TAG, 'Submission snapshot created by GroupGit');
+      } catch (err) {
+        vscode.window.showWarningMessage(
+          `Could not create tag "${SUBMISSION_TAG}" (does it already exist?): ${err instanceof Error ? err.message : String(err)}`
+        );
+        return;
+      }
+      if (choice === 'Create & Push Tag' && remote) {
+        try {
+          await git.push(remote, `refs/tags/${SUBMISSION_TAG}`);
+          vscode.window.showInformationMessage(`Created and pushed tag ${SUBMISSION_TAG} to ${remote}.`);
+        } catch (pushErr) {
+          vscode.window.showWarningMessage(
+            `Tag created locally, but pushing it failed: ${pushErr instanceof Error ? pushErr.message : String(pushErr)}`
+          );
+        }
+      } else {
+        vscode.window.showInformationMessage(
+          `Created tag ${SUBMISSION_TAG} on this computer only. Teammates cannot see it until it is pushed.`
+        );
+      }
+      if (onComplete) {
+        await onComplete();
+      }
+    });
 }

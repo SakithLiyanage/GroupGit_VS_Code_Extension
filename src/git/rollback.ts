@@ -5,7 +5,14 @@ export type RollbackActionKind =
   | 'soft-reset-local'
   | 'revert-pushed'
   | 'undo-pull'
-  | 'restore-deleted-file';
+  | 'restore-deleted-file'
+  | 'discard-file-edits'
+  | 'restore-discarded-edits';
+
+/** Stash message prefix for edits thrown away with the Time Machine (so they can come back). */
+export const DISCARD_BACKUP_PREFIX = 'groupgit-backup: ';
+/** At most this many "throw away my edits" entries are listed. */
+const MAX_DISCARD_ENTRIES = 8;
 
 export interface SafeCheckpoint {
   id: string;
@@ -53,6 +60,52 @@ export class TimeMachineService {
       });
     }
 
+    // 1b. Edits thrown away earlier with the Time Machine: offer to bring them back.
+    try {
+      const stashes = await this.git.raw(['stash', 'list', '--format=%H%x1f%gs%x1f%cr']);
+      for (const line of stashes.split(/\r?\n/).filter(Boolean)) {
+        const [hash, subject, when] = line.split('\x1f');
+        const at = subject?.indexOf(DISCARD_BACKUP_PREFIX) ?? -1;
+        if (!hash || at === -1) {
+          continue;
+        }
+        const file = subject.slice(at + DISCARD_BACKUP_PREFIX.length).trim();
+        checkpoints.push({
+          id: `restore-edits:${hash}`,
+          kind: 'restore-discarded-edits',
+          title: `Bring back thrown-away edits to: ${file}`,
+          subtitle: `Thrown away ${when ?? 'earlier'}`,
+          detail: 'Puts your edits back into the file exactly as they were. The backup is then removed.',
+          target: hash,
+          isSafeNonDestructive: true,
+        });
+      }
+    } catch {
+      // No stash yet
+    }
+
+    // 1c. Unsaved edits to tracked files: throw them away, keeping a backup in Git's stash.
+    // New (A), renamed (R) and deleted files are left out: "back to the last save" is unclear there.
+    const conflicted = new Set(status.conflicted);
+    const editable = status.files.filter(
+      (f) =>
+        !conflicted.has(f.path) &&
+        /^[ M]$/.test(f.index) &&
+        /^[ M]$/.test(f.working_dir) &&
+        !(f.index === ' ' && f.working_dir === ' ')
+    );
+    for (const file of editable.slice(0, MAX_DISCARD_ENTRIES)) {
+      checkpoints.push({
+        id: `discard:${file.path}`,
+        kind: 'discard-file-edits',
+        title: `Throw away my unsaved edits to: ${file.path}`,
+        subtitle: 'Puts the file back to how it was at your last save',
+        detail: 'Your edits are kept in a backup. Pick "Bring back thrown-away edits" here to restore them.',
+        target: file.path,
+        isSafeNonDestructive: true,
+      });
+    }
+
     // 2. Recent pull detection via reflog.
     // Only offered when the pull/merge is the MOST RECENT thing that moved HEAD. If the student
     // committed (or reset) afterwards, resetting to ORIG_HEAD would silently drop that later work,
@@ -82,27 +135,20 @@ export class TimeMachineService {
       // Empty repo without commits has no reflog yet
     }
 
-    // 3. Determine which commits are unpushed vs pushed
+    // 3. Determine which commits are unpushed vs pushed. "Unpushed" means: on no remote branch
+    // at all. Comparing with @{u} alone is wrong for a new branch that was never pushed: its
+    // newest commit may already be on origin/main, and "uncommitting" it would desync from the team.
+    // Without any remote, every commit is local.
     const unpushedHashes = new Set<string>();
     try {
-      const unpushedRaw = await this.git.raw(['log', '@{u}..HEAD', '--format=%H']);
+      const unpushedRaw = await this.git.raw(['log', '-n', '50', '--format=%H', 'HEAD', '--not', '--remotes']);
       unpushedRaw
         .split(/\r?\n/)
         .map((h) => h.trim())
         .filter(Boolean)
         .forEach((h) => unpushedHashes.add(h));
     } catch {
-      // No upstream configured yet — treat all local commits as unpushed
-      try {
-        const allLocal = await this.git.raw(['log', '-n', '6', '--format=%H']);
-        allLocal
-          .split(/\r?\n/)
-          .map((h) => h.trim())
-          .filter(Boolean)
-          .forEach((h) => unpushedHashes.add(h));
-      } catch {
-        // No commits yet
-      }
+      // No commits yet
     }
 
     // 4. Recent commits
@@ -150,8 +196,56 @@ export class TimeMachineService {
   public async executeCheckpoint(checkpoint: SafeCheckpoint): Promise<string> {
     switch (checkpoint.kind) {
       case 'restore-deleted-file':
-        await this.git.checkout(['HEAD', '--', checkpoint.target]);
+        // status paths are relative to the repository root; ":(top)" makes the pathspec match
+        // that even when VS Code has a subfolder of the repository open.
+        await this.git.checkout(['HEAD', '--', `:(top)${checkpoint.target}`]);
         return `Recovered deleted file "${checkpoint.target}" from last commit.`;
+
+      case 'discard-file-edits': {
+        // `git stash push -- <file>` puts the file back to its last save AND keeps the edits,
+        // so this "throw away" can always be undone from the Time Machine.
+        const countStashes = async () =>
+          (await this.git.raw(['stash', 'list'])).split(/\r?\n/).filter(Boolean).length;
+        const before = await countStashes();
+        await this.git.raw([
+          'stash',
+          'push',
+          '-m',
+          `${DISCARD_BACKUP_PREFIX}${checkpoint.target}`,
+          '--',
+          `:(top)${checkpoint.target}`,
+        ]);
+        if ((await countStashes()) <= before) {
+          throw new Error(`"${checkpoint.target}" has no unsaved edits to throw away.`);
+        }
+        return `Threw away your edits to "${checkpoint.target}". Changed your mind? Open the Time Machine and pick "Bring back thrown-away edits".`;
+      }
+
+      case 'restore-discarded-edits': {
+        const list = await this.git.raw(['stash', 'list', '--format=%H%x1f%gd%x1f%gs']);
+        const entry = list
+          .split(/\r?\n/)
+          .map((l) => l.split('\x1f'))
+          .find(([hash]) => hash === checkpoint.target);
+        if (!entry) {
+          throw new Error('That backup no longer exists.');
+        }
+        const [, ref, subject] = entry;
+        const at = subject.indexOf(DISCARD_BACKUP_PREFIX);
+        const file = at === -1 ? '' : subject.slice(at + DISCARD_BACKUP_PREFIX.length).trim();
+        if (file && (await this.git.status()).files.some((f) => f.path === file)) {
+          throw new Error(
+            `"${file}" has new unsaved edits. Save them (or throw them away) first, then bring the old edits back.`
+          );
+        }
+        // simple-git does not always reject when `stash apply` hits a conflict, so decide from status.
+        await this.git.raw(['stash', 'apply', checkpoint.target]);
+        if ((await this.git.status()).conflicted.length > 0) {
+          return `Your old edits overlap later saved changes in "${file}". Pick what to keep with the Conflict Resolver (the backup is kept until then).`;
+        }
+        await this.git.raw(['stash', 'drop', ref]);
+        return `Brought back your edits to "${file}".`;
+      }
 
       case 'soft-reset-local': {
         // Check if repo has a parent commit
@@ -215,7 +309,7 @@ export async function runUndoTimeMachine(
 
   if (checkpoints.length === 0) {
     vscode.window.showInformationMessage(
-      'Time Machine: No recent commits, pulls, or deleted files to undo yet.'
+      'Time Machine: No recent saves, pulls, edits or deleted files to undo yet.'
     );
     return;
   }

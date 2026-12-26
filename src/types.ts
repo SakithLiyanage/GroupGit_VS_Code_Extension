@@ -69,6 +69,23 @@ export interface SecretScanResult {
   hasCriticalOrHigh: boolean;
 }
 
+export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
+
+export interface ChangedFile {
+  /** Relative POSIX path */
+  path: string;
+  kind: ChangeKind;
+  /** Previous path of a renamed file */
+  from?: string;
+}
+
+export interface RecentCommit {
+  hash: string;
+  message: string;
+  author: string;
+  relativeDate: string;
+}
+
 export interface GitRepoStatus {
   hasWorkspace: boolean;
   workspaceName: string;
@@ -77,10 +94,14 @@ export interface GitRepoStatus {
   isDetachedHead: boolean;
   hasRemote: boolean;
   remoteName?: string;
+  /** Remote branch the current branch tracks (e.g. origin/feature/x); undefined if never pushed */
+  tracking?: string;
   uncommittedCount: number;
   stagedCount: number;
   untrackedCount: number;
   conflictedFiles: string[];
+  /** Files with unsaved (uncommitted) changes, capped for display */
+  changedFiles: ChangedFile[];
   behind: number;
   ahead: number;
   isOnProtectedBranch: boolean;
@@ -112,5 +133,20 @@ export interface SidebarState {
   contributions: ContributionHealthSummary;
   /** True when the GroupGit git pre-commit hook is installed in this repository */
   commitGuardInstalled: boolean;
+  /** Last few commits on the current branch, newest first */
+  recentCommits: RecentCommit[];
+  /** Browser link to the repository (credentials stripped), when a remote is connected */
+  remoteWebUrl?: string;
+  /** Browser link that opens a new pull request for the current feature branch */
+  pullRequestUrl?: string;
+  /** Set when the current branch was merged/deleted on the remote and can be tidied up */
+  cleanup?: MergedBranchInfo;
   lastUpdated: string;
+}
+
+/** A feature branch whose remote copy is gone (usually: its Pull Request was merged). */
+export interface MergedBranchInfo {
+  branch: string;
+  /** The team's main branch to switch back to (e.g. "main") */
+  base: string;
 }

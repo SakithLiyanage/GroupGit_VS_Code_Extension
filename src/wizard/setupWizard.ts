@@ -187,24 +187,27 @@ export async function runNewRepoWizard(
     repoUrl
   );
 
-  const action = await vscode.window.showInformationMessage(
-    `Project "${projectName.trim()}" scaffolded! Ready to share the 1-step invite message in WhatsApp / Discord?`,
-    'Copy Team Invite Message',
-    'Open Invite Preview'
-  );
-
-  if (action === 'Copy Team Invite Message') {
-    await vscode.env.clipboard.writeText(inviteMsg);
-    vscode.window.showInformationMessage('Copied 1-step setup message to clipboard!');
-  } else if (action === 'Open Invite Preview') {
-    const doc = await vscode.workspace.openTextDocument({
-      content: inviteMsg,
-      language: 'markdown',
-    });
-    await vscode.window.showTextDocument(doc);
-  }
-
   if (onComplete) {
     await onComplete();
   }
+
+  // Not awaited: an unanswered notification must not keep the sidebar busy.
+  void vscode.window
+    .showInformationMessage(
+      `Project "${projectName.trim()}" is set up! Share the 1-step invite message in WhatsApp / Discord?`,
+      'Copy Team Invite Message',
+      'Open Invite Preview'
+    )
+    .then(async (action) => {
+      if (action === 'Copy Team Invite Message') {
+        await vscode.env.clipboard.writeText(inviteMsg);
+        vscode.window.showInformationMessage('Copied 1-step setup message to clipboard!');
+      } else if (action === 'Open Invite Preview') {
+        const doc = await vscode.workspace.openTextDocument({
+          content: inviteMsg,
+          language: 'markdown',
+        });
+        await vscode.window.showTextDocument(doc);
+      }
+    });
 }

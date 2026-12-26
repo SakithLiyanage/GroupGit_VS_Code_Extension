@@ -165,9 +165,9 @@ export async function openConflictResolverPanel(
 
   if (parsed.blocks.length === 0) {
     const choice = await vscode.window.showInformationMessage(
-      `No conflict markers (<<<<<<<) remain in "${normalizedRel}". Mark it as resolved and stage?`,
-      'Mark Resolved & Stage',
-      'Cancel'
+      `No conflict markers (<<<<<<<) remain in "${normalizedRel}".`,
+      { modal: true, detail: 'Mark the file as resolved and stage it so you can save your work?' },
+      'Mark Resolved & Stage'
     );
     if (choice === 'Mark Resolved & Stage') {
       await simpleGit({ baseDir: workspaceRoot }).add(normalizedRel);
@@ -181,15 +181,20 @@ export async function openConflictResolverPanel(
 
   const panel = vscode.window.createWebviewPanel(
     'groupgit.conflictResolver',
-    `Resolve Conflicts: ${path.posix.basename(normalizedRel)}`,
+    `Resolve: ${path.posix.basename(normalizedRel)}`,
     vscode.ViewColumn.Active,
-    { enableScripts: true }
+    { enableScripts: true, retainContextWhenHidden: true }
   );
 
   panel.webview.html = buildResolverHtml(panel.webview, parsed);
 
   panel.webview.onDidReceiveMessage(
     async (msg: { type: string; choices?: Record<string, ConflictChoice> }) => {
+      if (msg.type === 'openInEditor') {
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(absPath));
+        await vscode.window.showTextDocument(doc, vscode.ViewColumn.Beside);
+        return;
+      }
       if (msg.type !== 'applyAndStage' || !msg.choices) {
         return;
       }
@@ -201,24 +206,41 @@ export async function openConflictResolverPanel(
           vscode.window.showWarningMessage(
             `Please choose an option for Conflict #${block.index + 1} before staging.`
           );
+          void panel.webview.postMessage({ type: 'applyFailed' });
           return;
         }
         numericChoices[block.index] = picked;
       }
 
       try {
+        // The file may have been edited by hand since the panel opened; never overwrite that.
+        const current = await fs.promises.readFile(absPath, 'utf8');
+        if (current !== raw) {
+          void panel.webview.postMessage({ type: 'applyFailed' });
+          const reopen = await vscode.window.showWarningMessage(
+            `"${normalizedRel}" changed since this resolver opened.`,
+            { modal: true, detail: 'Reload the resolver so your choices apply to the latest version of the file.' },
+            'Reload Resolver'
+          );
+          if (reopen === 'Reload Resolver') {
+            panel.dispose();
+            await openConflictResolverPanel(workspaceRoot, relFilePath, onResolved);
+          }
+          return;
+        }
         const resolvedText = applyConflictChoices(parsed, numericChoices);
         await fs.promises.writeFile(absPath, resolvedText, 'utf8');
         await simpleGit({ baseDir: workspaceRoot }).add(normalizedRel);
 
         vscode.window.showInformationMessage(
-          `Resolved ${parsed.blocks.length} conflict(s) in "${normalizedRel}" and staged the file!`
+          `Resolved ${parsed.blocks.length} conflict(s) in "${normalizedRel}" and staged the file. Click "Save My Work" to finish the merge.`
         );
         panel.dispose();
         if (onResolved) {
           await onResolved();
         }
       } catch (err) {
+        void panel.webview.postMessage({ type: 'applyFailed' });
         vscode.window.showErrorMessage(
           `Failed to save resolved file: ${err instanceof Error ? err.message : String(err)}`
         );
@@ -235,36 +257,55 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function buildResolverHtml(
+/** JSON that is safe to embed inside a <script> element. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function buildResolverHtml(
   webview: vscode.Webview,
   parsed: ParsedConflictFile
 ): string {
   const nonce = crypto.randomBytes(16).toString('hex');
+  const blockData = parsed.blocks.map((b) => ({
+    mine: b.mineLineCount > 0 ? b.mineContent : null,
+    theirs: b.theirsLineCount > 0 ? b.theirsContent : null,
+  }));
 
   const cardsHtml = parsed.blocks
     .map(
       (b) => `
-    <div class="conflict-card" data-block="${b.index}">
-      <div class="conflict-header">
-        <span>Conflict #${b.index + 1} (Lines ${b.startLine}–${b.endLine})</span>
-        <span class="status-pill" id="pill-${b.index}">Choose an option</span>
-      </div>
-      <div class="side-by-side">
+    <section class="card" data-block="${b.index}">
+      <header class="card-head">
+        <div>
+          <div class="card-title">Conflict ${b.index + 1} of ${parsed.blocks.length}</div>
+          <div class="card-sub">Lines ${b.startLine}–${b.endLine}</div>
+        </div>
+        <span class="pill" id="pill-${b.index}">Choose an option</span>
+      </header>
+      <div class="sides">
         <div class="pane mine">
-          <div class="pane-title">My Version (${escapeHtml(b.mineLabel)})</div>
-          <pre>${escapeHtml(b.mineContent || '(empty)')}</pre>
+          <div class="pane-title"><span class="dot"></span>Your version <span class="ref">${escapeHtml(b.mineLabel)}</span></div>
+          <pre>${b.mineLineCount > 0 ? escapeHtml(b.mineContent) : '<span class="nothing">(nothing: your side removed these lines)</span>'}</pre>
         </div>
         <div class="pane theirs">
-          <div class="pane-title">Teammate's Version (${escapeHtml(b.theirsLabel)})</div>
-          <pre>${escapeHtml(b.theirsContent || '(empty)')}</pre>
+          <div class="pane-title"><span class="dot"></span>Teammate's version <span class="ref">${escapeHtml(b.theirsLabel)}</span></div>
+          <pre>${b.theirsLineCount > 0 ? escapeHtml(b.theirsContent) : '<span class="nothing">(nothing: their side removed these lines)</span>'}</pre>
         </div>
       </div>
-      <div class="actions">
-        <button class="choice-btn" data-index="${b.index}" data-choice="mine">Keep My Version</button>
-        <button class="choice-btn" data-index="${b.index}" data-choice="theirs">Keep Teammate's Version</button>
-        <button class="choice-btn" data-index="${b.index}" data-choice="both">Combine Both</button>
+      <div class="actions" role="radiogroup" aria-label="Choose a version for conflict ${b.index + 1}">
+        <button class="choice" data-index="${b.index}" data-choice="mine" role="radio" aria-checked="false">Keep mine</button>
+        <button class="choice" data-index="${b.index}" data-choice="theirs" role="radio" aria-checked="false">Keep teammate's</button>
+        <button class="choice" data-index="${b.index}" data-choice="both" role="radio" aria-checked="false">Keep both</button>
       </div>
-    </div>`
+      <div class="preview" id="preview-${b.index}" hidden>
+        <div class="pane-title">Result</div>
+        <pre></pre>
+      </div>
+    </section>`
     )
     .join('\n');
 
@@ -275,161 +316,185 @@ function buildResolverHtml(
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
   <title>Guided Merge Conflict Resolver</title>
   <style>
+    :root {
+      --border: var(--vscode-widget-border, var(--vscode-panel-border, rgba(127,127,127,0.3)));
+      --muted: var(--vscode-descriptionForeground);
+      --mine: var(--vscode-charts-green, #4caf50);
+      --theirs: var(--vscode-charts-blue, #3794ff);
+      --ok: var(--vscode-charts-green, #4caf50);
+      --warn: var(--vscode-charts-yellow, #d7ba7d);
+      --surface: var(--vscode-editorWidget-background, rgba(127,127,127,0.06));
+    }
+    * { box-sizing: border-box; }
     body {
       font-family: var(--vscode-font-family);
       color: var(--vscode-foreground);
       background: var(--vscode-editor-background);
-      padding: 18px 22px;
-      max-width: 1100px;
-      margin: 0 auto;
+      margin: 0;
+      padding: 22px 26px 0;
     }
-    h1 { font-size: 18px; margin: 0 0 6px 0; }
-    .subtitle { color: var(--vscode-descriptionForeground); margin-bottom: 18px; font-size: 13px; }
-    .conflict-card {
-      border: 1px solid var(--vscode-panel-border, rgba(127,127,127,0.3));
-      border-radius: 8px;
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    h1 { font-size: 19px; font-weight: 600; margin: 0 0 4px; }
+    .subtitle { color: var(--muted); font-size: 13px; }
+    .subtitle code { font-family: var(--vscode-editor-font-family); }
+    .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .help {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 10px 12px; margin-bottom: 16px; border-radius: 8px; font-size: 12.5px;
+      border: 1px solid color-mix(in srgb, var(--theirs) 35%, transparent);
+      background: color-mix(in srgb, var(--theirs) 8%, transparent);
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
       margin-bottom: 16px;
       overflow: hidden;
-      background: var(--vscode-sideBar-background);
+      background: var(--surface);
+      transition: border-color .15s ease;
     }
-    .conflict-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 14px;
-      font-weight: 600;
-      border-bottom: 1px solid var(--vscode-panel-border, rgba(127,127,127,0.25));
-    }
-    .status-pill {
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 10px;
-      background: rgba(204, 167, 0, 0.2);
-      color: var(--vscode-editorWarning-foreground, #cca700);
-    }
-    .status-pill.ready {
-      background: rgba(56, 138, 52, 0.2);
-      color: var(--vscode-testing-iconPassed, #388a34);
-    }
-    .side-by-side {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1px;
-      background: var(--vscode-panel-border, rgba(127,127,127,0.25));
-    }
-    .pane {
-      background: var(--vscode-editor-background);
-      padding: 10px 12px;
-      overflow-x: auto;
-    }
-    .pane-title {
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      margin-bottom: 6px;
-      color: var(--vscode-descriptionForeground);
-    }
-    .pane.mine .pane-title { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); }
-    .pane.theirs .pane-title { color: var(--vscode-textLink-foreground, #3794ff); }
-    pre {
-      margin: 0;
-      font-family: var(--vscode-editor-font-family);
-      font-size: 12px;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .actions {
-      display: flex;
-      gap: 8px;
-      padding: 10px 14px;
-      flex-wrap: wrap;
-    }
-    .choice-btn {
-      padding: 6px 12px;
-      border-radius: 4px;
-      border: 1px solid var(--vscode-panel-border, rgba(127,127,127,0.35));
+    .card.done { border-color: color-mix(in srgb, var(--ok) 55%, var(--border)); }
+    .card-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    .card-title { font-weight: 600; }
+    .card-sub { color: var(--muted); font-size: 11.5px; }
+    .pill { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); white-space: nowrap; }
+    .pill.ready { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+    .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); }
+    @media (max-width: 700px) { .sides { grid-template-columns: 1fr; } }
+    .pane, .preview { background: var(--vscode-editor-background); padding: 10px 14px; overflow-x: auto; min-width: 0; }
+    .pane.mine { box-shadow: inset 3px 0 0 var(--mine); }
+    .pane.theirs { box-shadow: inset 3px 0 0 var(--theirs); }
+    .pane-title { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; margin-bottom: 6px; color: var(--muted); }
+    .pane.mine .pane-title { color: var(--mine); }
+    .pane.theirs .pane-title { color: var(--theirs); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .ref { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); font-family: var(--vscode-editor-font-family); }
+    pre { margin: 0; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size, 12px); white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+    .nothing { color: var(--muted); font-style: italic; }
+    .preview { border-top: 1px dashed var(--border); }
+    .actions { display: flex; gap: 6px; padding: 10px 14px; flex-wrap: wrap; border-top: 1px solid var(--border); }
+    button {
+      font: inherit; font-size: 12px; font-weight: 600;
+      padding: 6px 13px; border-radius: 6px; cursor: pointer;
+      border: 1px solid var(--border);
       background: var(--vscode-button-secondaryBackground);
       color: var(--vscode-button-secondaryForeground);
-      cursor: pointer;
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 600;
     }
-    .choice-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    .choice-btn.selected {
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-      border-color: var(--vscode-focusBorder);
-    }
-    .footer-bar {
-      position: sticky;
-      bottom: 0;
+    button:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+    button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+    .choice[aria-checked="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: var(--vscode-focusBorder); }
+    .ghost { background: transparent; }
+    .footer {
+      position: sticky; bottom: 0;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 12px 0 16px; margin-top: 4px;
       background: var(--vscode-editor-background);
-      border-top: 1px solid var(--vscode-panel-border, rgba(127,127,127,0.3));
-      padding: 12px 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      border-top: 1px solid var(--border);
     }
-    .primary-btn {
-      padding: 9px 16px;
-      border-radius: 4px;
-      border: none;
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-      font-weight: 600;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .primary-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .primary-btn:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+    .progress { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+    .bar { width: 140px; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); overflow: hidden; }
+    .bar > span { display: block; height: 100%; width: 0; background: var(--ok); transition: width .25s ease; }
+    .primary { padding: 8px 18px; font-size: 13px; border: none; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+    .primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+    button:disabled { opacity: .45; cursor: default; }
+    button { transition: background .15s ease, border-color .15s ease, transform .08s ease; }
+    button:active:not(:disabled) { transform: scale(.97); }
+    .card { animation: rise .35s cubic-bezier(.2,.8,.2,1) both; }
+    .card:nth-of-type(2) { animation-delay: .05s; }
+    .card:nth-of-type(3) { animation-delay: .1s; }
+    .card:nth-of-type(n+4) { animation-delay: .15s; }
+    .card.done { animation: rise .35s cubic-bezier(.2,.8,.2,1) both, glow .9s ease .05s; }
+    .help { animation: rise .3s ease both; }
+    .pill { transition: color .2s ease, background .2s ease; }
+    @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @keyframes glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-  <h1>Guided Merge Conflict Resolver</h1>
-  <div class="subtitle">File: <code>${escapeHtml(parsed.relPath)}</code> — Pick which version to keep for each conflict, then click <strong>Mark Resolved &amp; Stage</strong>.</div>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Resolve merge conflicts</h1>
+        <div class="subtitle"><code>${escapeHtml(parsed.relPath)}</code> · ${parsed.blocks.length} conflict(s)</div>
+      </div>
+      <div class="toolbar">
+        <button class="ghost" id="allMine">Keep all mine</button>
+        <button class="ghost" id="allTheirs">Keep all teammate's</button>
+        <button class="ghost" id="openEditor" title="Open the file next to this panel and edit the markers yourself">Edit manually</button>
+      </div>
+    </div>
 
-  ${cardsHtml}
+    <div class="help">
+      <div>You and a teammate changed the same lines. For each conflict, pick the version to keep, or keep both when the
+      changes add different things. Then click <strong>Apply &amp; Stage</strong>, and <strong>Save My Work</strong> to finish.</div>
+    </div>
 
-  <div class="footer-bar">
-    <span id="progressText">0 of ${parsed.blocks.length} conflict(s) decided</span>
-    <button id="applyBtn" class="primary-btn" disabled>Mark Resolved &amp; Stage</button>
+    ${cardsHtml}
+
+    <div class="footer">
+      <div class="progress"><div class="bar"><span id="bar"></span></div><span id="progressText">0 of ${parsed.blocks.length} decided</span></div>
+      <button id="applyBtn" class="primary" disabled>Apply &amp; Stage</button>
+    </div>
   </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
-    const total = ${parsed.blocks.length};
+    const blocks = ${scriptJson(blockData)};
+    const total = blocks.length;
     const choices = {};
-    const labels = {
-      mine: 'Keeping My Version',
-      theirs: "Keeping Teammate's Version",
-      both: 'Combining Both',
-    };
+    const labels = { mine: 'Keeping yours', theirs: "Keeping teammate's", both: 'Keeping both' };
+    const applyBtn = document.getElementById('applyBtn');
+
+    function resultText(i, choice) {
+      const b = blocks[i];
+      const parts = [];
+      if ((choice === 'mine' || choice === 'both') && b.mine !== null) parts.push(b.mine);
+      if ((choice === 'theirs' || choice === 'both') && b.theirs !== null) parts.push(b.theirs);
+      return parts.length ? parts.join('\\n') : '(these lines will be removed)';
+    }
+
+    function choose(idx, choice) {
+      choices[idx] = choice;
+      document.querySelectorAll('.choice[data-index="' + idx + '"]').forEach((el) => {
+        el.setAttribute('aria-checked', String(el.getAttribute('data-choice') === choice));
+      });
+      const pill = document.getElementById('pill-' + idx);
+      pill.textContent = labels[choice];
+      pill.classList.add('ready');
+      document.querySelector('.card[data-block="' + idx + '"]').classList.add('done');
+      const preview = document.getElementById('preview-' + idx);
+      preview.hidden = false;
+      preview.querySelector('pre').textContent = resultText(Number(idx), choice);
+      update();
+    }
+
+    function update() {
+      const count = Object.keys(choices).length;
+      document.getElementById('progressText').textContent = count + ' of ' + total + ' decided';
+      document.getElementById('bar').style.width = Math.round((count / total) * 100) + '%';
+      applyBtn.disabled = count < total;
+    }
 
     document.addEventListener('click', (e) => {
-      const btn = e.target.closest('.choice-btn');
-      if (!btn) return;
-      const idx = btn.getAttribute('data-index');
-      const choice = btn.getAttribute('data-choice');
-      choices[idx] = choice;
+      const btn = e.target.closest('.choice');
+      if (btn) choose(btn.getAttribute('data-index'), btn.getAttribute('data-choice'));
+    });
+    document.getElementById('allMine').addEventListener('click', () => blocks.forEach((_, i) => choose(String(i), 'mine')));
+    document.getElementById('allTheirs').addEventListener('click', () => blocks.forEach((_, i) => choose(String(i), 'theirs')));
+    document.getElementById('openEditor').addEventListener('click', () => vscode.postMessage({ type: 'openInEditor' }));
 
-      document.querySelectorAll('.choice-btn[data-index="' + idx + '"]').forEach((el) => {
-        el.classList.toggle('selected', el === btn);
-      });
-
-      const pill = document.getElementById('pill-' + idx);
-      if (pill) {
-        pill.textContent = labels[choice];
-        pill.classList.add('ready');
-      }
-
-      const count = Object.keys(choices).length;
-      document.getElementById('progressText').textContent = count + ' of ' + total + ' conflict(s) decided';
-      document.getElementById('applyBtn').disabled = count < total;
+    applyBtn.addEventListener('click', () => {
+      applyBtn.disabled = true;
+      applyBtn.textContent = 'Applying…';
+      vscode.postMessage({ type: 'applyAndStage', choices });
     });
 
-    document.getElementById('applyBtn').addEventListener('click', () => {
-      vscode.postMessage({ type: 'applyAndStage', choices });
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.type === 'applyFailed') {
+        applyBtn.textContent = 'Apply & Stage';
+        update();
+      }
     });
   </script>
 </body>

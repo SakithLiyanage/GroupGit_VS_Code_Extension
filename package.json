@@ -75,15 +75,18 @@
       },
       {
         "command": "groupgit.getLatestUpdates",
-        "title": "GroupGit: Get Latest Updates (Pull)"
+        "title": "GroupGit: Get Latest Updates (Pull)",
+        "icon": "$(cloud-download)"
       },
       {
         "command": "groupgit.saveMyWork",
-        "title": "GroupGit: Save My Work (Commit)"
+        "title": "GroupGit: Save My Work (Commit)",
+        "icon": "$(save)"
       },
       {
         "command": "groupgit.shareWithTeam",
-        "title": "GroupGit: Share with Team (Push Feature Branch)"
+        "title": "GroupGit: Share with Team (Push Feature Branch)",
+        "icon": "$(cloud-upload)"
       },
       {
         "command": "groupgit.resolveConflicts",
@@ -112,17 +115,220 @@
       {
         "command": "groupgit.installCommitGuard",
         "title": "GroupGit: Install Commit Guard (blocks secrets in every commit)"
+      },
+      {
+        "command": "groupgit.openPullRequest",
+        "title": "GroupGit: Open Pull Request for Current Branch",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "groupgit.openRemote",
+        "title": "GroupGit: Open Repository in Browser",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "groupgit.switchBranch",
+        "title": "GroupGit: Switch or Create Branch",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "groupgit.cleanupMergedBranch",
+        "title": "GroupGit: Tidy Up After Merge (back to main, delete finished branch)"
+      },
+      {
+        "command": "groupgit.openWalkthrough",
+        "title": "GroupGit: Open Getting Started Guide",
+        "icon": "$(book)"
       }
     ],
     "menus": {
       "view/title": [
         {
+          "command": "groupgit.getLatestUpdates",
+          "when": "view == groupgit.mainView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "groupgit.saveMyWork",
+          "when": "view == groupgit.mainView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "groupgit.shareWithTeam",
+          "when": "view == groupgit.mainView",
+          "group": "navigation@3"
+        },
+        {
           "command": "groupgit.refresh",
           "when": "view == groupgit.mainView",
-          "group": "navigation"
+          "group": "navigation@9"
+        },
+        {
+          "command": "groupgit.openPullRequest",
+          "when": "view == groupgit.mainView",
+          "group": "1_links@1"
+        },
+        {
+          "command": "groupgit.openRemote",
+          "when": "view == groupgit.mainView",
+          "group": "1_links@2"
+        },
+        {
+          "command": "groupgit.undoLastAction",
+          "when": "view == groupgit.mainView",
+          "group": "2_tools@1"
+        },
+        {
+          "command": "groupgit.resolveConflicts",
+          "when": "view == groupgit.mainView",
+          "group": "2_tools@2"
+        },
+        {
+          "command": "groupgit.scanSecrets",
+          "when": "view == groupgit.mainView",
+          "group": "2_tools@3"
+        },
+        {
+          "command": "groupgit.submissionDrop",
+          "when": "view == groupgit.mainView",
+          "group": "2_tools@4"
+        },
+        {
+          "command": "groupgit.switchBranch",
+          "when": "view == groupgit.mainView",
+          "group": "1_links@3"
+        },
+        {
+          "command": "groupgit.openWalkthrough",
+          "when": "view == groupgit.mainView",
+          "group": "3_help@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "groupgit.openPullRequest",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "groupgit.openRemote",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "groupgit.switchBranch",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "groupgit.cleanupMergedBranch",
+          "when": "workspaceFolderCount > 0"
         }
       ]
-    }
+    },
+    "configuration": {
+      "title": "GroupGit",
+      "properties": {
+        "groupgit.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the GroupGit branch, sync and safety status in the status bar."
+        },
+        "groupgit.autoFetchMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "maximum": 120,
+          "markdownDescription": "How often (in minutes) GroupGit quietly checks GitHub for your team's new commits and tells you when they arrive. `0` turns it off. Checks only run while VS Code is focused and never ask for a password."
+        },
+        "groupgit.protectedBranches": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "main",
+            "master",
+            "production",
+            "release"
+          ],
+          "markdownDescription": "Branches nobody should commit to directly. On these, **Share with Team** moves your work onto a personal `feature/...` branch first."
+        }
+      }
+    },
+    "walkthroughs": [
+      {
+        "id": "gettingStarted",
+        "title": "Get started with GroupGit",
+        "description": "Team Git in three buttons: Get Latest, Save, Share. Takes about two minutes.",
+        "steps": [
+          {
+            "id": "openSidebar",
+            "title": "Open the GroupGit sidebar",
+            "description": "Everything lives in one panel: what to do next, your changes, and safety checks.\n[Open GroupGit](command:workbench.view.extension.groupgit-sidebar)",
+            "media": {
+              "markdown": "media/walkthrough/sidebar.md"
+            },
+            "completionEvents": [
+              "onView:groupgit.mainView"
+            ]
+          },
+          {
+            "id": "setup",
+            "title": "Set up your project",
+            "description": "New project? The wizard creates team folders, a safe .gitignore, a README and the Commit Guard, then connects GitHub.\n[Run Setup Wizard](command:groupgit.newRepoWizard)",
+            "media": {
+              "markdown": "media/walkthrough/setup.md"
+            },
+            "completionEvents": [
+              "onCommand:groupgit.newRepoWizard",
+              "onCommand:groupgit.installCommitGuard"
+            ]
+          },
+          {
+            "id": "getLatest",
+            "title": "Get your team's latest work",
+            "description": "Start every session by downloading what teammates pushed. Unsaved edits are kept safe.\n[Get Latest Updates](command:groupgit.getLatestUpdates)",
+            "media": {
+              "markdown": "media/walkthrough/getLatest.md"
+            },
+            "completionEvents": [
+              "onCommand:groupgit.getLatestUpdates"
+            ]
+          },
+          {
+            "id": "save",
+            "title": "Save your work",
+            "description": "A save is a snapshot (commit) on your computer. GroupGit blocks secrets, huge files and junk folders, and suggests a message.\n[Save My Work](command:groupgit.saveMyWork)",
+            "media": {
+              "markdown": "media/walkthrough/save.md"
+            },
+            "completionEvents": [
+              "onCommand:groupgit.saveMyWork"
+            ]
+          },
+          {
+            "id": "share",
+            "title": "Share and open a Pull Request",
+            "description": "Upload your saves on your own branch, then ask a teammate to review. After it is merged, GroupGit offers to tidy up.\n[Share with Team](command:groupgit.shareWithTeam)",
+            "media": {
+              "markdown": "media/walkthrough/share.md"
+            },
+            "completionEvents": [
+              "onCommand:groupgit.shareWithTeam"
+            ]
+          },
+          {
+            "id": "undo",
+            "title": "Know how to undo",
+            "description": "Made a mistake? The Time Machine undoes a save, a bad update or a deleted file. Nothing is lost.\n[Open Time Machine](command:groupgit.undoLastAction)",
+            "media": {
+              "markdown": "media/walkthrough/undo.md"
+            },
+            "completionEvents": [
+              "onCommand:groupgit.undoLastAction"
+            ]
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "compile": "node esbuild.js",
